@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "psk_hashes": [
     {
       "psk": "",
@@ -224,6 +224,7 @@
     "padding",
     "peer_info",
     "protocol_version",
+    "server_proof",
     "session_epoch",
     "session_id",
     "session_token",
