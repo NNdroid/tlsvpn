@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"runtime"
@@ -447,7 +448,43 @@ func serverResponseProofForPayload(payload, exporter []byte) string {
 // verifyHandshakeRespProof authenticates the exact received JSON bytes. It
 // replaces only the single parsed server_proof value with an empty string;
 // this avoids cross-language JSON re-serialization and escaping differences.
+func hasUniqueTopLevelJSONKeys(rawJSON []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(rawJSON))
+	token, err := dec.Token()
+	if err != nil || token != json.Delim('{') {
+		return false
+	}
+	seen := make(map[string]struct{})
+	for dec.More() {
+		token, err = dec.Token()
+		if err != nil {
+			return false
+		}
+		key, ok := token.(string)
+		if !ok {
+			return false
+		}
+		if _, exists := seen[key]; exists {
+			return false
+		}
+		seen[key] = struct{}{}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return false
+		}
+	}
+	token, err = dec.Token()
+	if err != nil || token != json.Delim('}') {
+		return false
+	}
+	_, err = dec.Token()
+	return err == io.EOF
+}
+
 func verifyHandshakeRespProof(resp HandshakeResp, rawJSON, exporter []byte) bool {
+	if !hasUniqueTopLevelJSONKeys(rawJSON) {
+		return false
+	}
 	if len(exporter) != pskProofLen || len(resp.ServerProof) != sha256.Size*2 {
 		return false
 	}
