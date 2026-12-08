@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -13,8 +14,10 @@ import (
 	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"runtime"
@@ -362,6 +365,10 @@ func (ic *innerCipher) openTo(dst, src []byte, seq uint32, wireLen uint32) ([]by
 // pskProofLabel 是握手 PSK 证明的 TLS exporter label，两端硬编码一致。
 const pskProofLabel = "tlsvpn psk proof v1"
 
+// serverProofLabel derives independent exporter material for authenticating the
+// complete server handshake response.
+const serverProofLabel = "tlsvpn server response proof v1"
+
 // pskProofLen 是 exporter 导出长度（字节）。
 const pskProofLen = 32
 
@@ -394,6 +401,12 @@ var handshakePSKVerify = func(conn net.Conn, proof, psk string) bool {
 // tlsExporterFromConn 解出握手连接的 TLS exporter 密钥材料。生产路径 conn
 // 恒为包着 *tls.Conn 的 PrefixConn；解包失败或导出失败返回 nil。
 func tlsExporterFromConn(conn net.Conn) []byte {
+	return tlsExporterFromConnLabel(conn, pskProofLabel)
+}
+
+// tlsExporterFromConnLabel exports connection-bound key material under a
+// purpose-specific TLS exporter label. A failed unwrap/export is fail-closed.
+func tlsExporterFromConnLabel(conn net.Conn, label string) []byte {
 	pc, ok := conn.(*PrefixConn)
 	if !ok {
 		return nil
@@ -403,11 +416,92 @@ func tlsExporterFromConn(conn net.Conn) []byte {
 		return nil
 	}
 	cs := tc.ConnectionState()
-	exp, err := cs.ExportKeyingMaterial(pskProofLabel, nil, pskProofLen)
+	exp, err := cs.ExportKeyingMaterial(label, nil, pskProofLen)
 	if err != nil {
 		return nil
 	}
 	return exp
+}
+
+// handshakeRespProofHex authenticates the complete HandshakeResp wire object.
+// The server serializes it with server_proof set to the empty string, computes
+// the MAC over those exact JSON bytes, then serializes the populated response.
+func handshakeRespProofHex(resp HandshakeResp, exporter []byte) (string, error) {
+	if len(exporter) != pskProofLen {
+		return "", fmt.Errorf("invalid server response exporter length %d", len(exporter))
+	}
+	resp.ServerProof = ""
+	payload, err := json.Marshal(resp)
+	if err != nil {
+		return "", fmt.Errorf("marshal unsigned server response: %w", err)
+	}
+	return serverResponseProofForPayload(payload, exporter), nil
+}
+
+func serverResponseProofForPayload(payload, exporter []byte) string {
+	mac := hmac.New(sha256.New, exporter)
+	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
+	_, _ = mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// verifyHandshakeRespProof authenticates the exact received JSON bytes. It
+// replaces only the single parsed server_proof value with an empty string;
+// this avoids cross-language JSON re-serialization and escaping differences.
+func hasUniqueTopLevelJSONKeys(rawJSON []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(rawJSON))
+	token, err := dec.Token()
+	if err != nil || token != json.Delim('{') {
+		return false
+	}
+	seen := make(map[string]struct{})
+	for dec.More() {
+		token, err = dec.Token()
+		if err != nil {
+			return false
+		}
+		key, ok := token.(string)
+		if !ok {
+			return false
+		}
+		if _, exists := seen[key]; exists {
+			return false
+		}
+		seen[key] = struct{}{}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return false
+		}
+	}
+	token, err = dec.Token()
+	if err != nil || token != json.Delim('}') {
+		return false
+	}
+	_, err = dec.Token()
+	return err == io.EOF
+}
+
+func verifyHandshakeRespProof(resp HandshakeResp, rawJSON, exporter []byte) bool {
+	if !hasUniqueTopLevelJSONKeys(rawJSON) {
+		return false
+	}
+	if len(exporter) != pskProofLen || len(resp.ServerProof) != sha256.Size*2 {
+		return false
+	}
+	if _, err := hex.DecodeString(resp.ServerProof); err != nil {
+		return false
+	}
+	needle := []byte("\"server_proof\":\"" + resp.ServerProof + "\"")
+	if bytes.Count(rawJSON, needle) != 1 {
+		return false
+	}
+	unsigned := bytes.Replace(rawJSON, needle, []byte("\"server_proof\":\"\""), 1)
+	want, err := hex.DecodeString(serverResponseProofForPayload(unsigned, exporter))
+	if err != nil {
+		return false
+	}
+	got, _ := hex.DecodeString(resp.ServerProof)
+	return hmac.Equal(got, want)
 }
 
 // verifyCertHash 用服务器证书叶子证书的 SHA-256 指纹校验 -cert-sha256。

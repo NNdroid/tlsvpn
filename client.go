@@ -2713,8 +2713,21 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	}
 
 	var resp HandshakeResp
-	if err := json.Unmarshal(respData, &resp); err != nil || !resp.Success {
+	if err := json.Unmarshal(respData, &resp); err != nil {
+		return 0, fmt.Errorf("decode handshake response: %w", err)
+	}
+	if !resp.Success {
 		return 0, fmt.Errorf("handshake rejected")
+	}
+	serverExporter, exportErr := ucs.ExportKeyingMaterial(serverProofLabel, nil, pskProofLen)
+	if exportErr != nil {
+		return 0, fmt.Errorf("export TLS keying material for server response proof: %w", exportErr)
+	}
+	if !verifyHandshakeRespProof(resp, respData, serverExporter) {
+		return 0, fmt.Errorf("server handshake response authentication failed")
+	}
+	if resp.ProtocolVersion != protocolVersion {
+		return 0, fmt.Errorf("unsupported server protocol version %d", resp.ProtocolVersion)
 	}
 	// 握手完成：后续数据帧恢复线路全量上限
 	scanner.SetMaxDataLen(maxWireDataLen)
@@ -2722,9 +2735,6 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	scanner.SetMaxTotalLen(maxWireDataLen + maxWirePadLen)
 	log.Debugf("[Conn %d] <= handshake response conn_id=%s session=%s proto=%d epoch=%d fec=%v/%d enc=%v/%d token_present=%v",
 		connIndex, connID, resp.SessionID, resp.ProtocolVersion, resp.SessionEpoch, resp.FEC, resp.FecGroup, resp.Encrypt, resp.EncAlgo, resp.SessionToken != "")
-	if resp.ProtocolVersion != protocolVersion {
-		return 0, fmt.Errorf("unsupported server protocol version %d", resp.ProtocolVersion)
-	}
 	c.sessionMu.Lock()
 	if resp.PeerInfo != nil {
 		c.peerInfo = normalizePeerInfo(resp.PeerInfo)

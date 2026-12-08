@@ -143,8 +143,8 @@ jobs:
         retention-days: 14
 
   e2e:
-    # Always validate this patch, including pull requests, against Rust main.
+    # Validate pull requests against the matching Rust branch when it exists; otherwise use Rust main.
     uses: ./.github/workflows/e2e.yml
     with:
       go_ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      rs_ref: main
+      rs_ref: ${{ github.head_ref || 'main' }}

@@ -73,10 +73,19 @@ jobs:
           # NOTE: e2e uses the in-memory TAP backend (-tap mem / --tap mem), so no
           # root / CAP_NET_ADMIN / tap kernel module is required to run it.
 
+      - name: Resolve matching Rust source ref
+        id: rust-source-ref
+        run: |
+          ref="${{ inputs.rs_ref }}"
+          if [ -n "${GITHUB_HEAD_REF:-}" ] && git ls-remote --exit-code https://github.com/NNdroid/tlsvpn-rs.git "refs/heads/${GITHUB_HEAD_REF}" >/dev/null 2>&1; then
+            ref="$GITHUB_HEAD_REF"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Run e2e control groups (build both implementations from source)
         env:
           E2E_GO_REF: "${{ inputs.go_ref }}"
-          E2E_RS_REF: "${{ inputs.rs_ref }}"
+          E2E_RS_REF: "${{ steps.rust-source-ref.outputs.ref }}"
         run: |
           chmod +x scripts/*.sh
           bash scripts/e2e_test.sh

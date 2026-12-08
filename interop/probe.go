@@ -33,6 +33,8 @@ import (
 const (
 	headerSize = 10
 	gcmTagSize = 16
+	serverProofLabel = "tlsvpn server response proof v1"
+	serverProofLen = 32
 )
 
 type handshakeReq struct {
@@ -52,17 +54,51 @@ type handshakeReq struct {
 }
 
 type handshakeResp struct {
-	ProtocolVersion int               `json:"protocol_version"`
-	SessionEpoch    uint64            `json:"session_epoch"`
-	Success         bool              `json:"success"`
-	Message         string            `json:"message"`
-	SessionID       string            `json:"session_id"`
-	IPv4            string            `json:"ipv4"`
-	Encrypt         bool              `json:"encrypt"`
-	EncAlgo         int               `json:"enc_algo"`
-	EncSalt         string            `json:"enc_salt"`
-	EncSalt2        string            `json:"enc_salt2"`
-	TLS             *tlsHandshakeInfo `json:"tls"`
+	ServerProof     string          `json:"server_proof"`
+	ProtocolVersion int             `json:"protocol_version,omitempty"`
+	SessionEpoch    uint64          `json:"session_epoch,omitempty"`
+	Success         bool            `json:"success"`
+	Message         string          `json:"message"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ClientID        string          `json:"client_id"`
+	IPv4            string          `json:"ipv4"`
+	IPv6            string          `json:"ipv6"`
+	GwV4            string          `json:"gw_v4,omitempty"`
+	GwV6            string          `json:"gw_v6,omitempty"`
+	Padding         string          `json:"padding,omitempty"`
+	BrutalGroups    bool            `json:"brutal_groups,omitempty"`
+	BrutalTotalTx   uint64          `json:"brutal_total_tx,omitempty"`
+	BrutalTotalRx   uint64          `json:"brutal_total_rx,omitempty"`
+	FEC             bool            `json:"fec,omitempty"`
+	FecGroup        int             `json:"fec_group,omitempty"`
+	RTTProbe        bool            `json:"rtt_probe,omitempty"`
+	ClockOffset     bool            `json:"clock_offset,omitempty"`
+	Encrypt         bool            `json:"encrypt,omitempty"`
+	EncAlgo         int             `json:"enc_algo,omitempty"`
+	EncSalt         string          `json:"enc_salt,omitempty"`
+	EncSalt2        string          `json:"enc_salt2,omitempty"`
+	SessionToken    string          `json:"session_token,omitempty"`
+	TLS             *tlsHandshakeInfo `json:"tls,omitempty"`
+	PeerInfo        json.RawMessage `json:"peer_info,omitempty"`
+}
+
+func verifyProbeServerResponse(resp handshakeResp, rawJSON, exporter []byte) bool {
+	if len(exporter) != serverProofLen {
+		return false
+	}
+	proof, err := hex.DecodeString(resp.ServerProof)
+	if err != nil || len(proof) != sha256.Size {
+		return false
+	}
+	needle := []byte("\"server_proof\":\"" + resp.ServerProof + "\"")
+	if bytes.Count(rawJSON, needle) != 1 {
+		return false
+	}
+	unsigned := bytes.Replace(rawJSON, needle, []byte("\"server_proof\":\"\""), 1)
+	mac := hmac.New(sha256.New, exporter)
+	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
+	_, _ = mac.Write(unsigned)
+	return hmac.Equal(proof, mac.Sum(nil))
 }
 
 type tlsHandshakeInfo struct {
@@ -290,12 +326,12 @@ func main() {
 	// 协议 v4：握手 PSK 证明绑定本条 TLS 连接的 exporter 密钥材料，
 	// 静态 hashPSK 不再是可重放凭据（与主实现 crypto.go pskProofHex 一致）。
 	cs := conn.ConnectionState()
-	exporter, err := cs.ExportKeyingMaterial(pskProofLabel, nil, pskProofLen)
+	exporter, err := (&cs).ExportKeyingMaterial(pskProofLabel, nil, pskProofLen)
 	if err != nil {
 		fatalf("export TLS keying material: %v", err)
 	}
 	req := handshakeReq{
-		ProtocolVersion: 5,
+		ProtocolVersion: 6,
 		ClientInstance:  hex.EncodeToString(instance[:]),
 		ClientID:        clientID(*mac, *psk),
 		PSK:             pskProofHex(*psk, exporter),
@@ -329,23 +365,29 @@ func main() {
 	if !resp.Success {
 		fatalf("handshake rejected: %s", resp.Message)
 	}
-	if resp.ProtocolVersion != 5 || resp.SessionEpoch == 0 {
-		fatalf("server lacks protocol-v5 key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
+	if resp.ProtocolVersion != 6 || resp.SessionEpoch == 0 {
+		fatalf("server lacks protocol-v6 authenticated key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
+	}
+	responseState := conn.ConnectionState()
+	serverExporter, exportErr := (&responseState).ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)
+	if exportErr != nil || !verifyProbeServerResponse(resp, body, serverExporter) {
+		fatalf("server handshake response authentication failed")
 	}
 	if resp.TLS == nil {
 		fatalf("server did not return server-observed TLS summary")
 	}
+	tlsInfo := *resp.TLS
 	state := conn.ConnectionState()
-	if resp.TLS.FingerprintKind != "tls-clienthello-v1" || len(resp.TLS.FingerprintSHA256) != 64 {
-		fatalf("invalid TLS fingerprint metadata: kind=%q sha256=%q", resp.TLS.FingerprintKind, resp.TLS.FingerprintSHA256)
+	if tlsInfo.FingerprintKind != "tls-clienthello-v1" || len(tlsInfo.FingerprintSHA256) != 64 {
+		fatalf("invalid TLS fingerprint metadata: kind=%q sha256=%q", tlsInfo.FingerprintKind, tlsInfo.FingerprintSHA256)
 	}
-	if resp.TLS.VersionID != state.Version || resp.TLS.CipherSuiteID != state.CipherSuite ||
-		resp.TLS.ALPN != state.NegotiatedProtocol || !strings.EqualFold(resp.TLS.SNI, *sni) {
+	if tlsInfo.VersionID != state.Version || tlsInfo.CipherSuiteID != state.CipherSuite ||
+		tlsInfo.ALPN != state.NegotiatedProtocol || !strings.EqualFold(tlsInfo.SNI, *sni) {
 		fatalf("server-observed TLS negotiation mismatch: server=%+v local={version=%#x cipher=%#x alpn=%q sni=%q}",
-			*resp.TLS, state.Version, state.CipherSuite, state.NegotiatedProtocol, *sni)
+			tlsInfo, state.Version, state.CipherSuite, state.NegotiatedProtocol, *sni)
 	}
-	if len(resp.TLS.OfferedCipherSuites) == 0 || len(resp.TLS.OfferedSignatureSchemes) == 0 || len(resp.TLS.OfferedGroups) == 0 || len(resp.TLS.OfferedALPN) == 0 {
-		fatalf("server returned incomplete ClientHello feature lists: %+v", *resp.TLS)
+	if len(tlsInfo.OfferedCipherSuites) == 0 || len(tlsInfo.OfferedSignatureSchemes) == 0 || len(tlsInfo.OfferedGroups) == 0 || len(tlsInfo.OfferedALPN) == 0 {
+		fatalf("server returned incomplete ClientHello feature lists: %+v", tlsInfo)
 	}
 	if !resp.Encrypt || (resp.EncAlgo != 2 && resp.EncAlgo != 4 && resp.EncAlgo != 5 && resp.EncAlgo != 6) {
 		fatalf("unexpected encryption negotiation: enabled=%v algo=%d", resp.Encrypt, resp.EncAlgo)
@@ -377,7 +419,7 @@ func main() {
 			fatalf("read data: %v", err)
 		}
 		if seq == 0 && len(body) == 0 {
-			fmt.Printf("PASS protocol=3 epoch=%d algo=%d session=%s ipv4=%s tls=%s:%s\n", resp.SessionEpoch, resp.EncAlgo, resp.SessionID, resp.IPv4, resp.TLS.FingerprintKind, resp.TLS.FingerprintSHA256)
+			fmt.Printf("PASS protocol=6 epoch=%d algo=%d session=%s ipv4=%s tls=%s:%s\n", resp.SessionEpoch, resp.EncAlgo, resp.SessionID, resp.IPv4, resp.TLS.FingerprintKind, resp.TLS.FingerprintSHA256)
 			return
 		}
 		if seq != 0 && bytes.HasPrefix(body, []byte("FAIL")) {

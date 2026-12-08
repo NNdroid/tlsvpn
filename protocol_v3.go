@@ -15,9 +15,11 @@ import (
 // v5 adds the 0x07 active-paths control frame: each side periodically
 // broadcasts the connIndex bitmap its scheduler currently selected, so the
 // peer's dashboard can mark the peer-active connections. Unknown control kinds
-// tear down the session by design, so mixed v4/v5 pairs will not connect;
+// tear down the session by design, so mixed v5/v6 pairs will not connect;
 // upgrade both ends together.
-const protocolVersion = 5
+// v6 authenticates every successful HandshakeResp field with a distinct TLS exporter label.
+// Both peers must upgrade together; clients reject missing or invalid server proofs.
+const protocolVersion = 6
 
 const (
 	controlKindFECParity   byte = 0x01
