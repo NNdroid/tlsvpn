@@ -23,10 +23,10 @@ jobs:
           files='buffer.go client.go server.go frame.go peer_info.go protocol_v3.go protocol_v3_control_test.go protocol_conformance_test.go fec.go fec_control.go fec_control_test.go fec_dynamic_bypass_p2b_test.go fec_dynamic_bypass_p2c_test.go fec_dynamic_bypass_p2d_test.go fec_dynamic_bypass_p2d_e2e_test.go fec_dynamic_bypass_bench_test.go'
           test -z "$(gofmt -l $files)" || { gofmt -d $files; exit 1; }
 
-      - name: Protocol v3 source-of-truth gate
+      - name: Protocol v6 source-of-truth gate
         run: |
           test -s docs/protocol_v3.md
-          grep -Fq 'protocol_version = 3' docs/protocol_v3.md
+          grep -Fq 'protocol_version = 6' docs/protocol_v3.md
           grep -Fq '0x01  FEC_PARITY' docs/protocol_v3.md
           grep -Fq '0x02  FEC_MODE' docs/protocol_v3.md
           grep -Fq 'Physical path failure and rejoin' docs/protocol_v3.md
