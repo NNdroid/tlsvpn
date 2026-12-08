@@ -2054,7 +2054,8 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 	// 先完成 TLSVPN 应用层握手，再切 TCP congestion control。Brutal 是数据面
 	// 优化，不应阻塞/拖死客户端等待握手响应。给响应写入本身也加明确超时。
 	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	respErr := s.sendResp(conn, true, "OK", clientID, sessionID, v4cidr, v6cidr,
+	serverExporter := tlsExporterFromConnLabel(conn, serverProofLabel)
+	respErr := s.sendResp(conn, serverExporter, true, "OK", clientID, sessionID, v4cidr, v6cidr,
 		groupOffer, clientTxRate, serverTxRate,
 		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, req.ClockOffset, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
 	conn.SetWriteDeadline(time.Time{})
@@ -2647,7 +2648,7 @@ func handshakeEncSalts(encAlgo int, saltA, saltB [encSaltSize]byte) (string, str
 	return hex.EncodeToString(saltA[:]), hex.EncodeToString(saltB[:])
 }
 
-func (s *Server) sendResp(w io.Writer, ok bool, msg, clientID, sessionID, v4cidr, v6cidr string,
+func (s *Server) sendResp(w io.Writer, exporter []byte, ok bool, msg, clientID, sessionID, v4cidr, v6cidr string,
 	brutalGroups bool, cliTotalTx, srvTotalTx uint64,
 	fec bool, fecGroup uint32, encAlgo int, encSalt, encSalt2, sessionToken string, encrypt bool, rttProbe bool, clockOffset bool, protocolVersion int, epoch uint64,
 	tlsInfo *TLSHandshakeInfo, padRecordLimit ...int) error {
@@ -2665,6 +2666,11 @@ func (s *Server) sendResp(w io.Writer, ok bool, msg, clientID, sessionID, v4cidr
 	}
 	if ok {
 		resp.PeerInfo = localPeerInfo()
+		proof, err := handshakeRespProofHex(resp, exporter)
+		if err != nil {
+			return fmt.Errorf("create authenticated handshake response: %w", err)
+		}
+		resp.ServerProof = proof
 	}
 	log.Debugf("[%s] => handshake response session=%s proto=%d epoch=%d fec=%v/%d enc=%v/%d token_present=%v",
 		clientID, sessionID, protocolVersion, epoch, fec, fecGroup, encrypt, encAlgo, sessionToken != "")
