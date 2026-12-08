@@ -144,11 +144,11 @@ exporter = TLS-Exporter(
   length  = 32
 )
 message = "tlsvpn handshake response authentication v1" || 0x00
-          || JSON(HandshakeResp with server_proof omitted)
+          || exact JSON(HandshakeResp with server_proof = "")
 server_proof = hex(HMAC-SHA256(key=exporter, message=message))
 ```
 
-The unsigned response JSON uses the protocol-defined `HandshakeResp` field order from the implementation. Cross-language implementations MUST serialize the same fields, omission rules, nested `tls` and `peer_info` objects, and string escaping before calculating the proof. The exporter label is independent of the client PSK-proof label, providing cryptographic domain separation.
+The server first serializes the complete response with `server_proof` set to the empty string, MACs those exact bytes, then serializes the response again with the 64-character proof. The client locates the single `server_proof` JSON string and replaces only its value with the empty string in the received byte sequence before verifying. This authenticates every response byte and avoids cross-language JSON re-serialization or escaping differences. Duplicate or missing proof fields MUST be rejected. The exporter label is independent of the client PSK-proof label, providing cryptographic domain separation.
 
 The server MUST generate the proof only after all successful response fields have been finalized. A client MUST verify it in constant time and MUST NOT perform route, address, token, cipher, FEC, peer-info, or rate-limit configuration changes before verification.
 
