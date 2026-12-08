@@ -2723,7 +2723,7 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	if exportErr != nil {
 		return 0, fmt.Errorf("export TLS keying material for server response proof: %w", exportErr)
 	}
-	if !verifyHandshakeRespProof(resp, serverExporter) {
+	if !verifyHandshakeRespProof(resp, respData, serverExporter) {
 		return 0, fmt.Errorf("server handshake response authentication failed")
 	}
 	if resp.ProtocolVersion != protocolVersion {
