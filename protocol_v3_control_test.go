@@ -6,8 +6,8 @@ import (
 )
 
 func TestProtocolV3VersionAndControlKinds(t *testing.T) {
-	if protocolVersion != 5 {
-		t.Fatalf("protocolVersion=%d want=5 (v5: 0x07 active-paths 控制帧，v4: AAD 绑定 padLen/parity 描述符)", protocolVersion)
+	if protocolVersion != 6 {
+		t.Fatalf("protocolVersion=%d want=6 (v6: TLS exporter-authenticated HandshakeResp)", protocolVersion)
 	}
 	for _, kind := range []byte{controlKindActivePaths} {
 		got, err := parseControlKind([]byte{kind})
