@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"testing"
 )
 
@@ -655,5 +657,125 @@ func TestMCPConfigSchedulerFields(t *testing.T) {
 		`","fec_near_window_ms":200}`
 	if _, _, err := mergeAndValidateConfig(old, json.RawMessage(badWin), nil, nil); err == nil {
 		t.Fatal("越界 fec_near_window_ms 必须被拒绝")
+	}
+}
+
+
+func TestSelfSignedCertHasValidServerAuthMetadata(t *testing.T) {
+	dir := t.TempDir()
+	oldWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(oldWd); err != nil {
+			t.Errorf("restore working directory: %v", err)
+		}
+	}()
+
+	cfg := getServerTLSConfig("", "")
+	if len(cfg.Certificates) != 1 || len(cfg.Certificates[0].Certificate) == 0 {
+		t.Fatal("expected exactly one generated certificate")
+	}
+	leaf, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatalf("parse generated certificate: %v", err)
+	}
+	now := time.Now()
+	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		t.Fatalf("generated certificate is not currently valid: NotBefore=%s NotAfter=%s now=%s",
+			leaf.NotBefore, leaf.NotAfter, now)
+	}
+	if leaf.NotAfter.Before(now.AddDate(9, 0, 0)) {
+		t.Fatalf("generated certificate lifetime is unexpectedly short: NotAfter=%s", leaf.NotAfter)
+	}
+	if leaf.SerialNumber == nil || leaf.SerialNumber.Sign() <= 0 || len(leaf.SerialNumber.Bytes()) > 16 {
+		t.Fatalf("certificate serial must be a positive random 128-bit value: %v", leaf.SerialNumber)
+	}
+	if leaf.Subject.CommonName != "TLSVPN Self-Signed" || len(leaf.Subject.Organization) == 0 {
+		t.Fatalf("certificate subject metadata missing: %+v", leaf.Subject)
+	}
+	if leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || leaf.KeyUsage&x509.KeyUsageKeyEncipherment == 0 {
+		t.Fatalf("certificate key usage is incomplete: %v", leaf.KeyUsage)
+	}
+	serverAuth := false
+	for _, usage := range leaf.ExtKeyUsage {
+		if usage == x509.ExtKeyUsageServerAuth {
+			serverAuth = true
+			break
+		}
+	}
+	if !serverAuth {
+		t.Fatalf("certificate lacks server-auth EKU: %v", leaf.ExtKeyUsage)
+	}
+	if len(leaf.DNSNames) == 0 || leaf.DNSNames[0] != "localhost" {
+		t.Fatalf("certificate DNS SAN missing: %v", leaf.DNSNames)
+	}
+	if len(leaf.IPAddresses) < 2 {
+		t.Fatalf("certificate loopback IP SANs missing: %v", leaf.IPAddresses)
+	}
+}
+
+
+func TestExpiredSelfSignedCertIsRegenerated(t *testing.T) {
+	dir := t.TempDir()
+	oldWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(oldWd); err != nil {
+			t.Errorf("restore working directory: %v", err)
+		}
+	}()
+
+	key, err := rsaGenerateForTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	oldTemplate := x509.Certificate{
+		SerialNumber: big.NewInt(7),
+		Subject:      pkix.Name{CommonName: "legacy TLSVPN"},
+		NotBefore:    now.Add(-48 * time.Hour),
+		NotAfter:     now.Add(-24 * time.Hour),
+	}
+	oldDER, err := x509.CreateCertificate(rand.Reader, &oldTemplate, &oldTemplate, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFingerprint := certFingerprintHex(oldDER)
+	oldCertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: oldDER})
+	oldKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	if err := os.WriteFile(selfSignedCertFile, oldCertPEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(selfSignedKeyFile, oldKeyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := getServerTLSConfig("", "")
+	if len(cfg.Certificates) != 1 || len(cfg.Certificates[0].Certificate) == 0 {
+		t.Fatal("expected regenerated certificate")
+	}
+	newDER := cfg.Certificates[0].Certificate[0]
+	if got := certFingerprintHex(newDER); got == oldFingerprint {
+		t.Fatal("expired legacy certificate was reused instead of regenerated")
+	}
+	leaf, err := x509.ParseCertificate(newDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !leaf.NotAfter.After(time.Now()) {
+		t.Fatalf("regenerated certificate is still expired: %s", leaf.NotAfter)
+	}
+	if _, err := tls.LoadX509KeyPair(selfSignedCertFile, selfSignedKeyFile); err != nil {
+		t.Fatalf("regenerated certificate/key pair was not persisted consistently: %v", err)
 	}
 }

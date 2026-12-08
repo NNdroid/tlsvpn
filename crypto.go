@@ -10,12 +10,14 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"math/big"
 	"net"
+	"runtime"
 	"os"
 	"strings"
 	"sync"
@@ -521,12 +523,16 @@ func loadOrGenerateSelfSigned() tls.Certificate {
 	if _, err1 := os.Stat(selfSignedCertFile); err1 == nil {
 		if _, err2 := os.Stat(selfSignedKeyFile); err2 == nil {
 			cert, err := tls.LoadX509KeyPair(selfSignedCertFile, selfSignedKeyFile)
-			if err == nil {
+			if err == nil && selfSignedCertificateUsable(cert, time.Now()) {
 				log.Infof("Loaded existing self-signed certificate from %s (fingerprint sha256 %s)",
 					selfSignedCertFile, certFingerprintHex(cert.Certificate[0]))
 				return cert
 			}
-			log.Warnf("Failed to load existing self-signed pair (%v), regenerating", err)
+			if err != nil {
+				log.Warnf("Failed to load existing self-signed pair (%v), regenerating", err)
+			} else {
+				log.Warnf("Existing self-signed certificate is expired or lacks server-auth extensions; regenerating")
+			}
 		}
 	}
 
@@ -534,7 +540,26 @@ func loadOrGenerateSelfSigned() tls.Certificate {
 	if err != nil {
 		panic(err)
 	}
-	template := x509.Certificate{SerialNumber: big.NewInt(1)}
+	serialLimit := new(big.Int).Lsh(big.NewInt(1), 128)
+	serial, err := rand.Int(rand.Reader, serialLimit)
+	if err != nil {
+		panic(fmt.Errorf("generate self-signed certificate serial: %w", err))
+	}
+	if serial.Sign() == 0 {
+		serial.SetInt64(1)
+	}
+	now := time.Now()
+	template := x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: "TLSVPN Self-Signed", Organization: []string{"TLSVPN"}},
+		NotBefore:             now.Add(-5 * time.Minute),
+		NotAfter:              now.AddDate(10, 0, 0),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+	}
 	certDER, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
 	if err != nil {
 		panic(err)
@@ -542,11 +567,12 @@ func loadOrGenerateSelfSigned() tls.Certificate {
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 
-	// 持久化：私钥 0600，证书 0644。写入失败不影响运行（退化为内存内证书），
-	// 但指纹会在下次重启变化，需重新固定 -cert-sha256。
-	if err := os.WriteFile(selfSignedKeyFile, keyPEM, 0o600); err != nil {
+	// 先写同目录临时文件并 fsync，再 rename，避免进程中断留下半截 PEM。
+	// 两个文件不能由普通文件系统 rename 原子地作为一个事务提交；若跨文件
+	// 更新中断，下一次 LoadX509KeyPair 会检测不匹配并重新生成。
+	if err := writeSelfSignedFileAtomic(selfSignedKeyFile, keyPEM, 0o600); err != nil {
 		log.Warnf("Could not persist self-signed key: %v", err)
-	} else if err := os.WriteFile(selfSignedCertFile, certPEM, 0o644); err != nil {
+	} else if err := writeSelfSignedFileAtomic(selfSignedCertFile, certPEM, 0o644); err != nil {
 		log.Warnf("Could not persist self-signed cert: %v", err)
 	} else {
 		log.Infof("Generated self-signed certificate, saved to %s (fingerprint sha256 %s). "+
@@ -558,6 +584,58 @@ func loadOrGenerateSelfSigned() tls.Certificate {
 		panic(err)
 	}
 	return cert
+}
+
+func selfSignedCertificateUsable(cert tls.Certificate, now time.Time) bool {
+	if len(cert.Certificate) == 0 {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil || now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		return false
+	}
+	if leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
+		return false
+	}
+	for _, usage := range leaf.ExtKeyUsage {
+		if usage == x509.ExtKeyUsageServerAuth {
+			return true
+		}
+	}
+	return false
+}
+
+func writeSelfSignedFileAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(".", ".tlsvpn-selfsigned-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		// Windows 不允许 Rename 覆盖已存在的目标文件。临时文件已完整写入并
+		// fsync；先移除旧文件再替换。若进程在两步之间退出，下次启动会检测
+		// 到文件缺失/密钥对不匹配并重新生成。
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return os.Rename(tmpName, path)
 }
 
 // certFingerprintHex 证书 DER 的 SHA-256 十六进制指纹
