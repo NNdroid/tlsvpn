@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"runtime"
 	"os"
 	"strings"
 	"sync"
@@ -625,6 +626,14 @@ func writeSelfSignedFileAtomic(path string, data []byte, mode os.FileMode) error
 	}
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		// Windows 不允许 Rename 覆盖已存在的目标文件。临时文件已完整写入并
+		// fsync；先移除旧文件再替换。若进程在两步之间退出，下次启动会检测
+		// 到文件缺失/密钥对不匹配并重新生成。
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return os.Rename(tmpName, path)
 }
