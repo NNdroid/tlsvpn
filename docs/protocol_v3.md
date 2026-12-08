@@ -107,7 +107,7 @@ A successful response contains:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `protocol_version` | integer | MUST equal `3`. |
+| `protocol_version` | integer | MUST equal `6`. |
 | `session_epoch` | integer | Logical key/sequence epoch. |
 | `success` | bool | Handshake result. |
 | `message` | string | Human-readable result. |
