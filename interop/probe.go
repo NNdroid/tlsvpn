@@ -373,13 +373,10 @@ func main() {
 	if exportErr != nil || !verifyProbeServerResponse(resp, body, serverExporter) {
 		fatalf("server handshake response authentication failed")
 	}
-	if len(resp.TLS) == 0 {
+	if resp.TLS == nil {
 		fatalf("server did not return server-observed TLS summary")
 	}
-	var tlsInfo tlsHandshakeInfo
-	if err := json.Unmarshal(resp.TLS, &tlsInfo); err != nil {
-		fatalf("decode server-observed TLS summary: %v", err)
-	}
+	tlsInfo := *resp.TLS
 	state := conn.ConnectionState()
 	if tlsInfo.FingerprintKind != "tls-clienthello-v1" || len(tlsInfo.FingerprintSHA256) != 64 {
 		fatalf("invalid TLS fingerprint metadata: kind=%q sha256=%q", tlsInfo.FingerprintKind, tlsInfo.FingerprintSHA256)
