@@ -44,7 +44,7 @@ func TestHandshakeResponseProofAuthenticatesAllFields(t *testing.T) {
 	if err := json.Unmarshal(wire, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if !verifyHandshakeRespProof(decoded, exporter) {
+	if !verifyHandshakeRespProof(decoded, wire, exporter) {
 		t.Fatal("valid server response proof was rejected")
 	}
 
@@ -64,7 +64,11 @@ func TestHandshakeResponseProofAuthenticatesAllFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := decoded
 			tc.mutate(&changed)
-			if verifyHandshakeRespProof(changed, exporter) {
+				changedWire, err := json.Marshal(changed)
+				if err != nil {
+					t.Fatal(err)
+				}
+			if verifyHandshakeRespProof(changed, changedWire, exporter) {
 				t.Fatal("tampered response was accepted")
 			}
 		})
@@ -72,12 +76,16 @@ func TestHandshakeResponseProofAuthenticatesAllFields(t *testing.T) {
 
 	wrongExporter := append([]byte(nil), exporter...)
 	wrongExporter[0] ^= 0xff
-	if verifyHandshakeRespProof(decoded, wrongExporter) {
+	if verifyHandshakeRespProof(decoded, wire, wrongExporter) {
 		t.Fatal("response proof verified with a different TLS exporter")
 	}
 	missing := decoded
 	missing.ServerProof = ""
-	if verifyHandshakeRespProof(missing, exporter) {
+	missingWire, err := json.Marshal(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verifyHandshakeRespProof(missing, missingWire, exporter) {
 		t.Fatal("response without server_proof was accepted")
 	}
 }
