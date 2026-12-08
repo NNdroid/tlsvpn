@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"math/big"
@@ -360,6 +361,10 @@ func (ic *innerCipher) openTo(dst, src []byte, seq uint32, wireLen uint32) ([]by
 // pskProofLabel 是握手 PSK 证明的 TLS exporter label，两端硬编码一致。
 const pskProofLabel = "tlsvpn psk proof v1"
 
+// serverProofLabel derives independent exporter material for authenticating the
+// complete server handshake response.
+const serverProofLabel = "tlsvpn server response proof v1"
+
 // pskProofLen 是 exporter 导出长度（字节）。
 const pskProofLen = 32
 
@@ -392,6 +397,12 @@ var handshakePSKVerify = func(conn net.Conn, proof, psk string) bool {
 // tlsExporterFromConn 解出握手连接的 TLS exporter 密钥材料。生产路径 conn
 // 恒为包着 *tls.Conn 的 PrefixConn；解包失败或导出失败返回 nil。
 func tlsExporterFromConn(conn net.Conn) []byte {
+	return tlsExporterFromConnLabel(conn, pskProofLabel)
+}
+
+// tlsExporterFromConnLabel exports connection-bound key material under a
+// purpose-specific TLS exporter label. A failed unwrap/export is fail-closed.
+func tlsExporterFromConnLabel(conn net.Conn, label string) []byte {
 	pc, ok := conn.(*PrefixConn)
 	if !ok {
 		return nil
@@ -401,7 +412,7 @@ func tlsExporterFromConn(conn net.Conn) []byte {
 		return nil
 	}
 	cs := tc.ConnectionState()
-	exp, err := cs.ExportKeyingMaterial(pskProofLabel, nil, pskProofLen)
+	exp, err := cs.ExportKeyingMaterial(label, nil, pskProofLen)
 	if err != nil {
 		return nil
 	}
@@ -411,6 +422,42 @@ func tlsExporterFromConn(conn net.Conn) []byte {
 // verifyCertHash 用服务器证书叶子证书的 SHA-256 指纹校验 -cert-sha256。
 // expected 为 hex 编码（大小写不敏感、允许冒号分隔格式）。返回的 mismatch
 // 用常量时间比较（hmac.Equal），避免指纹比较的时序侧信道。
+// handshakeRespProofHex authenticates every semantic HandshakeResp field.
+// The proof field itself is omitted while computing the MAC. Struct JSON
+// marshaling gives a stable field order within this protocol implementation.
+func handshakeRespProofHex(resp HandshakeResp, exporter []byte) (string, error) {
+	if len(exporter) != pskProofLen {
+		return "", fmt.Errorf("invalid server response exporter length %d", len(exporter))
+	}
+	resp.ServerProof = ""
+	payload, err := json.Marshal(resp)
+	if err != nil {
+		return "", fmt.Errorf("marshal server response proof payload: %w", err)
+	}
+	mac := hmac.New(sha256.New, exporter)
+	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
+	_, _ = mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
+
+// verifyHandshakeRespProof uses constant-time comparison and rejects missing,
+// malformed, or incorrectly bound response proofs.
+func verifyHandshakeRespProof(resp HandshakeResp, exporter []byte) bool {
+	got, err := hex.DecodeString(resp.ServerProof)
+	if err != nil || len(got) != sha256.Size {
+		return false
+	}
+	wantHex, err := handshakeRespProofHex(resp, exporter)
+	if err != nil {
+		return false
+	}
+	want, err := hex.DecodeString(wantHex)
+	if err != nil {
+		return false
+	}
+	return hmac.Equal(got, want)
+}
+
 func verifyCertHash(rawCerts [][]byte, expected string) error {
 	if len(rawCerts) == 0 {
 		return fmt.Errorf("no certificates provided")
