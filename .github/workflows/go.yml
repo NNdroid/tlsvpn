@@ -147,4 +147,4 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       go_ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      rs_ref: main
+      rs_ref: ${{ github.head_ref || 'main' }}
