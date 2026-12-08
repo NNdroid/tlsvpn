@@ -455,11 +455,11 @@ func verifyHandshakeRespProof(resp HandshakeResp, rawJSON, exporter []byte) bool
 	if _, err := hex.DecodeString(resp.ServerProof); err != nil {
 		return false
 	}
-	needle := []byte(`"server_proof":"` + resp.ServerProof + `"`)
+	needle := []byte("\"server_proof\":\"" + resp.ServerProof + "\"")
 	if bytes.Count(rawJSON, needle) != 1 {
 		return false
 	}
-	unsigned := bytes.Replace(rawJSON, needle, []byte(`"server_proof":""`), 1)
+	unsigned := bytes.Replace(rawJSON, needle, []byte("\"server_proof\":\"\""), 1)
 	want, err := hex.DecodeString(serverResponseProofForPayload(unsigned, exporter))
 	if err != nil {
 		return false
