@@ -90,11 +90,11 @@ func verifyProbeServerResponse(resp handshakeResp, rawJSON, exporter []byte) boo
 	if err != nil || len(proof) != sha256.Size {
 		return false
 	}
-	needle := []byte(`"server_proof":"` + resp.ServerProof + `"`)
+	needle := []byte("\"server_proof\":\"" + resp.ServerProof + "\"")
 	if bytes.Count(rawJSON, needle) != 1 {
 		return false
 	}
-	unsigned := bytes.Replace(rawJSON, needle, []byte(`"server_proof":""`), 1)
+	unsigned := bytes.Replace(rawJSON, needle, []byte("\"server_proof\":\"\""), 1)
 	mac := hmac.New(sha256.New, exporter)
 	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
 	_, _ = mac.Write(unsigned)
