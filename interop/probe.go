@@ -54,7 +54,7 @@ type handshakeReq struct {
 }
 
 type handshakeResp struct {
-	ServerProof     string          `json:"server_proof,omitempty"`
+	ServerProof     string          `json:"server_proof"`
 	ProtocolVersion int             `json:"protocol_version,omitempty"`
 	SessionEpoch    uint64          `json:"session_epoch,omitempty"`
 	Success         bool            `json:"success"`
@@ -82,7 +82,7 @@ type handshakeResp struct {
 	PeerInfo        json.RawMessage `json:"peer_info,omitempty"`
 }
 
-func verifyProbeServerResponse(resp handshakeResp, exporter []byte) bool {
+func verifyProbeServerResponse(resp handshakeResp, rawJSON, exporter []byte) bool {
 	if len(exporter) != serverProofLen {
 		return false
 	}
@@ -90,14 +90,14 @@ func verifyProbeServerResponse(resp handshakeResp, exporter []byte) bool {
 	if err != nil || len(proof) != sha256.Size {
 		return false
 	}
-	resp.ServerProof = ""
-	payload, err := json.Marshal(resp)
-	if err != nil {
+	needle := []byte(`"server_proof":"` + resp.ServerProof + `"`)
+	if bytes.Count(rawJSON, needle) != 1 {
 		return false
 	}
+	unsigned := bytes.Replace(rawJSON, needle, []byte(`"server_proof":""`), 1)
 	mac := hmac.New(sha256.New, exporter)
 	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
-	_, _ = mac.Write(payload)
+	_, _ = mac.Write(unsigned)
 	return hmac.Equal(proof, mac.Sum(nil))
 }
 
@@ -369,7 +369,7 @@ func main() {
 		fatalf("server lacks protocol-v6 authenticated key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
 	}
 	serverExporter, exportErr := conn.ConnectionState().ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)
-	if exportErr != nil || !verifyProbeServerResponse(resp, serverExporter) {
+	if exportErr != nil || !verifyProbeServerResponse(resp, body, serverExporter) {
 		fatalf("server handshake response authentication failed")
 	}
 	if len(resp.TLS) == 0 {
