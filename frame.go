@@ -667,6 +667,9 @@ type MacBinding struct {
 }
 
 type HandshakeResp struct {
+	// ServerProof authenticates the complete response using TLS exporter material.
+	// Required by protocol v6; clients must fail closed when it is absent.
+	ServerProof     string `json:"server_proof,omitempty"`
 	ProtocolVersion int    `json:"protocol_version,omitempty"`
 	SessionEpoch    uint64 `json:"session_epoch,omitempty"`
 	Success         bool   `json:"success"`
