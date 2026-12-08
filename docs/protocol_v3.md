@@ -107,6 +107,7 @@ A successful response contains:
 
 | Field | Type | Meaning |
 |---|---|---|
+| `server_proof` | string | Mandatory 32-byte HMAC-SHA256 over the exact response JSON with this field set to an empty string. |
 | `protocol_version` | integer | MUST equal `6`. |
 | `session_epoch` | integer | Logical key/sequence epoch. |
 | `success` | bool | Handshake result. |
