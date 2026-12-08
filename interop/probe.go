@@ -52,17 +52,51 @@ type handshakeReq struct {
 }
 
 type handshakeResp struct {
-	ProtocolVersion int               `json:"protocol_version"`
-	SessionEpoch    uint64            `json:"session_epoch"`
-	Success         bool              `json:"success"`
-	Message         string            `json:"message"`
-	SessionID       string            `json:"session_id"`
-	IPv4            string            `json:"ipv4"`
-	Encrypt         bool              `json:"encrypt"`
-	EncAlgo         int               `json:"enc_algo"`
-	EncSalt         string            `json:"enc_salt"`
-	EncSalt2        string            `json:"enc_salt2"`
-	TLS             *tlsHandshakeInfo `json:"tls"`
+	ServerProof     string          `json:"server_proof,omitempty"`
+	ProtocolVersion int             `json:"protocol_version,omitempty"`
+	SessionEpoch    uint64          `json:"session_epoch,omitempty"`
+	Success         bool            `json:"success"`
+	Message         string          `json:"message"`
+	SessionID       string          `json:"session_id,omitempty"`
+	ClientID        string          `json:"client_id"`
+	IPv4            string          `json:"ipv4"`
+	IPv6            string          `json:"ipv6"`
+	GwV4            string          `json:"gw_v4,omitempty"`
+	GwV6            string          `json:"gw_v6,omitempty"`
+	Padding         string          `json:"padding,omitempty"`
+	BrutalGroups    bool            `json:"brutal_groups,omitempty"`
+	BrutalTotalTx   uint64          `json:"brutal_total_tx,omitempty"`
+	BrutalTotalRx   uint64          `json:"brutal_total_rx,omitempty"`
+	FEC             bool            `json:"fec,omitempty"`
+	FecGroup        int             `json:"fec_group,omitempty"`
+	RTTProbe        bool            `json:"rtt_probe,omitempty"`
+	ClockOffset     bool            `json:"clock_offset,omitempty"`
+	Encrypt         bool            `json:"encrypt,omitempty"`
+	EncAlgo         int             `json:"enc_algo,omitempty"`
+	EncSalt         string          `json:"enc_salt,omitempty"`
+	EncSalt2        string          `json:"enc_salt2,omitempty"`
+	SessionToken    string          `json:"session_token,omitempty"`
+	TLS             json.RawMessage `json:"tls,omitempty"`
+	PeerInfo        json.RawMessage `json:"peer_info,omitempty"`
+}
+
+func verifyProbeServerResponse(resp handshakeResp, exporter []byte) bool {
+	if len(exporter) != serverProofLen {
+		return false
+	}
+	proof, err := hex.DecodeString(resp.ServerProof)
+	if err != nil || len(proof) != sha256.Size {
+		return false
+	}
+	resp.ServerProof = ""
+	payload, err := json.Marshal(resp)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, exporter)
+	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\\x00"))
+	_, _ = mac.Write(payload)
+	return hmac.Equal(proof, mac.Sum(nil))
 }
 
 type tlsHandshakeInfo struct {
@@ -295,7 +329,7 @@ func main() {
 		fatalf("export TLS keying material: %v", err)
 	}
 	req := handshakeReq{
-		ProtocolVersion: 5,
+		ProtocolVersion: 6,
 		ClientInstance:  hex.EncodeToString(instance[:]),
 		ClientID:        clientID(*mac, *psk),
 		PSK:             pskProofHex(*psk, exporter),
@@ -329,10 +363,14 @@ func main() {
 	if !resp.Success {
 		fatalf("handshake rejected: %s", resp.Message)
 	}
-	if resp.ProtocolVersion != 5 || resp.SessionEpoch == 0 {
-		fatalf("server lacks protocol-v5 key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
+	if resp.ProtocolVersion != 6 || resp.SessionEpoch == 0 {
+		fatalf("server lacks protocol-v6 authenticated key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
 	}
-	if resp.TLS == nil {
+	serverExporter, exportErr := conn.ConnectionState().ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)
+	if exportErr != nil || !verifyProbeServerResponse(resp, serverExporter) {
+		fatalf("server handshake response authentication failed")
+	}
+	if len(resp.TLS) == 0 {
 		fatalf("server did not return server-observed TLS summary")
 	}
 	state := conn.ConnectionState()
