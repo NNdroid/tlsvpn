@@ -1,8 +1,8 @@
-# TLSVPN Protocol v3
+# TLSVPN Protocol v6
 
 Status: normative protocol specification for the current implementation.
 
-This document is the protocol source of truth. Code, tests and cross-language implementations MUST follow it. Protocol v3 intentionally does **not** preserve wire compatibility with v2.
+This document is the protocol source of truth. Code, tests and cross-language implementations MUST follow it. Protocol v6 adds mandatory TLS-exporter authentication of successful server handshake responses and intentionally does **not** preserve wire compatibility with v5.
 
 ## 1. Transport and connection model
 
@@ -11,7 +11,7 @@ TLSVPN runs over TCP protected by TLS. One logical VPN session may use multiple 
 The application protocol version is exactly:
 
 ```text
-protocol_version = 3
+protocol_version = 6
 ```
 
 A peer advertising any other version MUST be rejected. There is no v2 fallback, downgrade path, legacy magic dispatch, or alternate interpretation of v3 bytes.
@@ -77,7 +77,7 @@ The client sends a JSON object with these fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `protocol_version` | integer | MUST equal `3`. |
+| `protocol_version` | integer | MUST equal `6`. |
 | `client_instance` | string | Process-instance identity; a changed instance establishes a new session epoch. |
 | `conn_id` | string | Diagnostic UUID identifying one physical connection. |
 | `client_id` | string | Stable logical client UUID derived from authenticated identity inputs. |
@@ -99,7 +99,7 @@ The client sends a JSON object with these fields:
 | `session_token` | string | Random existing-session possession token, encoded as 64 hex characters. |
 | `peer_info` | object | Diagnostic peer metadata only. |
 
-The server MUST require exact v3 and exact configured inner-encryption compatibility. An invalid FEC request is rejected rather than silently clamped to another wire value.
+The server MUST require exact v6 and exact configured inner-encryption compatibility. An invalid FEC request is rejected rather than silently clamped to another wire value.
 
 ## 5. Handshake response
 
@@ -129,9 +129,30 @@ A successful response contains:
 | `tls` | object | Server-observed TLS diagnostics. |
 | `peer_info` | object | Authenticated peer diagnostics. |
 
-Fields using `omitempty` may be absent only when their semantic value is empty. Absence never enables a v2 interpretation. `protocol_version=3` is mandatory on every request and successful response.
+Fields using `omitempty` may be absent only when their semantic value is empty. Absence never enables a v2 interpretation. `protocol_version=6` is mandatory on every request and successful response.
 
-### 5.1 `peer_info`
+### 5.1 Server response authentication (protocol v6)
+
+Every successful `HandshakeResp` MUST contain `server_proof`, a 32-byte HMAC-SHA256 encoded as 64 lowercase hexadecimal characters. The client MUST verify this proof before trusting or applying **any** response field, including assigned addresses, gateways, FEC/encryption negotiation, session epoch, session token, TLS diagnostics, or peer metadata. Missing, malformed, or invalid proofs MUST fail the handshake; there is no compatibility fallback.
+
+The proof is bound to a distinct TLS exporter label:
+
+```text
+exporter = TLS-Exporter(
+  label   = "tlsvpn server response proof v1",
+  context = empty,
+  length  = 32
+)
+message = "tlsvpn handshake response authentication v1" || 0x00
+          || JSON(HandshakeResp with server_proof omitted)
+server_proof = hex(HMAC-SHA256(key=exporter, message=message))
+```
+
+The unsigned response JSON uses the protocol-defined `HandshakeResp` field order from the implementation. Cross-language implementations MUST serialize the same fields, omission rules, nested `tls` and `peer_info` objects, and string escaping before calculating the proof. The exporter label is independent of the client PSK-proof label, providing cryptographic domain separation.
+
+The server MUST generate the proof only after all successful response fields have been finalized. A client MUST verify it in constant time and MUST NOT perform route, address, token, cipher, FEC, peer-info, or rate-limit configuration changes before verification.
+
+### 5.2 `peer_info`
 
 `peer_info` is diagnostic only and MUST NOT participate in authorization. Its current string fields are:
 
@@ -147,7 +168,7 @@ git_commit
 build_time
 ```
 
-### 5.2 `tls`
+### 5.3 `tls`
 
 The response may include:
 
