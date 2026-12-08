@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 )
@@ -87,6 +88,36 @@ func TestHandshakeResponseProofAuthenticatesAllFields(t *testing.T) {
 	}
 	if verifyHandshakeRespProof(missing, missingWire, exporter) {
 		t.Fatal("response without server_proof was accepted")
+	}
+}
+
+func TestHandshakeResponseProofRejectsDuplicateTopLevelKeys(t *testing.T) {
+	exporter := bytes.Repeat([]byte{0x5a}, pskProofLen)
+	resp := HandshakeResp{ProtocolVersion: protocolVersion, Success: true}
+	unsigned, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyMember := []byte("\"server_proof\":\"\"")
+	duplicateUnsigned := bytes.Replace(
+		unsigned,
+		emptyMember,
+		[]byte("\"server_proof\":\"untrusted\",\"server_proof\":\"\""),
+		1,
+	)
+	proof := serverResponseProofForPayload(duplicateUnsigned, exporter)
+	duplicateWire := bytes.Replace(
+		duplicateUnsigned,
+		emptyMember,
+		[]byte("\"server_proof\":\""+proof+"\""),
+		1,
+	)
+	var decoded HandshakeResp
+	if err := json.Unmarshal(duplicateWire, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if verifyHandshakeRespProof(decoded, duplicateWire, exporter) {
+		t.Fatal("response with duplicate top-level JSON keys was accepted")
 	}
 }
 
