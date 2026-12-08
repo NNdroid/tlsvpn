@@ -77,7 +77,7 @@ jobs:
         id: rust-source-ref
         run: |
           ref="${{ inputs.rs_ref }}"
-          if [ -z "$ref" ] && [ -n "${GITHUB_HEAD_REF:-}" ] && git ls-remote --exit-code https://github.com/NNdroid/tlsvpn-rs.git "refs/heads/${GITHUB_HEAD_REF}" >/dev/null 2>&1; then
+          if [ -n "${GITHUB_HEAD_REF:-}" ] && git ls-remote --exit-code https://github.com/NNdroid/tlsvpn-rs.git "refs/heads/${GITHUB_HEAD_REF}" >/dev/null 2>&1; then
             ref="$GITHUB_HEAD_REF"
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
