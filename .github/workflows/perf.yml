@@ -206,15 +206,17 @@ jobs:
               direction_geos[direction] = (math.exp(sum(math.log(x) for x in ratios) / len(ratios)) - 1.0) * 100.0
           worst_direction = min(direction_geos.values())
 
-          # A new profile is an optimization opportunity, not a correctness
-          # requirement. If it is neutral, noisy, or directionally regressive,
-          # keep the already-validated committed profile and validate that exact
-          # shipping binary in the full matrix below.
-          selected = 'new' if overall >= 0.5 and worst_direction >= -3.0 else 'committed'
+          # The isolated training sample is FEC-heavy and only covers one
+          # connection, GCM256 and bucket padding. It is not representative of
+          # the release matrix (1/2/4 connections, both GCM modes, both padding
+          # modes, upload and download). Never promote a newly-trained profile
+          # until it has passed that broad paired matrix.
+          selected = 'committed'
           (root/'pgo-selection.txt').write_text(selected + '\n')
           (root/'pgo-selection-summary.txt').write_text(
-              f'new profile isolated geomean: {overall:+.2f}%\n' +
-              'per direction: ' + ', '.join(f'{k}={v:+.2f}%' for k, v in direction_geos.items()) + '\n' +
+              f'new profile isolated FEC-only geomean: {overall:+.2f}%\n' +
+              'FEC-only per direction: ' + ', '.join(f'{k}={v:+.2f}%' for k, v in direction_geos.items()) + '\n' +
+              'new profile promotion: deferred pending broad A/B matrix\n' +
               f'selected release profile: {selected}\n'
           )
           print((root/'pgo-selection-summary.txt').read_text())
