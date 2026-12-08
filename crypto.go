@@ -422,12 +422,9 @@ func tlsExporterFromConnLabel(conn net.Conn, label string) []byte {
 	return exp
 }
 
-// handshakeRespProofHex authenticates every semantic HandshakeResp field.
-// The proof field itself is omitted while computing the MAC. Struct JSON
-// marshaling gives a stable field order within this protocol implementation.
-// handshakeRespProofHex authenticates the exact unsigned response JSON bytes.
-// The server serializes the response with server_proof set to the empty string,
-// computes this MAC, then serializes the same struct with the proof populated.
+// handshakeRespProofHex authenticates the complete HandshakeResp wire object.
+// The server serializes it with server_proof set to the empty string, computes
+// the MAC over those exact JSON bytes, then serializes the populated response.
 func handshakeRespProofHex(resp HandshakeResp, exporter []byte) (string, error) {
 	if len(exporter) != pskProofLen {
 		return "", fmt.Errorf("invalid server response exporter length %d", len(exporter))
