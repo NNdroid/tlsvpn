@@ -717,3 +717,64 @@ func TestSelfSignedCertHasValidServerAuthMetadata(t *testing.T) {
 		t.Fatalf("certificate loopback IP SANs missing: %v", leaf.IPAddresses)
 	}
 }
+
+
+func TestExpiredSelfSignedCertIsRegenerated(t *testing.T) {
+	dir := t.TempDir()
+	oldWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(oldWd); err != nil {
+			t.Errorf("restore working directory: %v", err)
+		}
+	}()
+
+	key, err := rsaGenerateForTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	oldTemplate := x509.Certificate{
+		SerialNumber: big.NewInt(7),
+		Subject:      pkix.Name{CommonName: "legacy TLSVPN"},
+		NotBefore:    now.Add(-48 * time.Hour),
+		NotAfter:     now.Add(-24 * time.Hour),
+	}
+	oldDER, err := x509.CreateCertificate(rand.Reader, &oldTemplate, &oldTemplate, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFingerprint := certFingerprintHex(oldDER)
+	oldCertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: oldDER})
+	oldKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	if err := os.WriteFile(selfSignedCertFile, oldCertPEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(selfSignedKeyFile, oldKeyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := getServerTLSConfig("", "")
+	if len(cfg.Certificates) != 1 || len(cfg.Certificates[0].Certificate) == 0 {
+		t.Fatal("expected regenerated certificate")
+	}
+	newDER := cfg.Certificates[0].Certificate[0]
+	if got := certFingerprintHex(newDER); got == oldFingerprint {
+		t.Fatal("expired legacy certificate was reused instead of regenerated")
+	}
+	leaf, err := x509.ParseCertificate(newDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !leaf.NotAfter.After(time.Now()) {
+		t.Fatalf("regenerated certificate is still expired: %s", leaf.NotAfter)
+	}
+	if _, err := tls.LoadX509KeyPair(selfSignedCertFile, selfSignedKeyFile); err != nil {
+		t.Fatalf("regenerated certificate/key pair was not persisted consistently: %v", err)
+	}
+}
