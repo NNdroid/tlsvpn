@@ -214,7 +214,7 @@ func buildGoldenVectors() *GoldenVectors {
 		SessionToken: "x", PeerInfo: &PeerInfo{Implementation: "go"},
 	})
 	gv.HandshakeRespKeys = jsonFieldNames(HandshakeResp{
-		ProtocolVersion: protocolVersion, SessionEpoch: 1,
+		ServerProof: "proof", ProtocolVersion: protocolVersion, SessionEpoch: 1,
 		Success: true, Message: "x", SessionID: "x", ClientID: "x",
 		IPv4: "x", IPv6: "x", GwV4: "x", GwV6: "x", Padding: "x",
 		BrutalGroups: true, BrutalTotalTx: 30, BrutalTotalRx: 500,
