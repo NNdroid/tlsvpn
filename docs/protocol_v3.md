@@ -130,7 +130,7 @@ A successful response contains:
 | `tls` | object | Server-observed TLS diagnostics. |
 | `peer_info` | object | Authenticated peer diagnostics. |
 
-Fields using `omitempty` may be absent only when their semantic value is empty. Absence never enables a v2 interpretation. `protocol_version=6` is mandatory on every request and successful response.
+Fields using `omitempty` may be absent only when their semantic value is empty. Absence never enables a legacy interpretation. `protocol_version=6` is mandatory on every request and successful response.
 
 ### 5.1 Server response authentication (protocol v6)
 
