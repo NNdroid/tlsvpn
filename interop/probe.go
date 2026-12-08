@@ -94,7 +94,7 @@ func verifyProbeServerResponse(resp handshakeResp, exporter []byte) bool {
 		return false
 	}
 	mac := hmac.New(sha256.New, exporter)
-	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\\x00"))
+	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
 	_, _ = mac.Write(payload)
 	return hmac.Equal(proof, mac.Sum(nil))
 }
@@ -373,17 +373,21 @@ func main() {
 	if len(resp.TLS) == 0 {
 		fatalf("server did not return server-observed TLS summary")
 	}
+	var tlsInfo tlsHandshakeInfo
+	if err := json.Unmarshal(resp.TLS, &tlsInfo); err != nil {
+		fatalf("decode server-observed TLS summary: %v", err)
+	}
 	state := conn.ConnectionState()
-	if resp.TLS.FingerprintKind != "tls-clienthello-v1" || len(resp.TLS.FingerprintSHA256) != 64 {
-		fatalf("invalid TLS fingerprint metadata: kind=%q sha256=%q", resp.TLS.FingerprintKind, resp.TLS.FingerprintSHA256)
+	if tlsInfo.FingerprintKind != "tls-clienthello-v1" || len(tlsInfo.FingerprintSHA256) != 64 {
+		fatalf("invalid TLS fingerprint metadata: kind=%q sha256=%q", tlsInfo.FingerprintKind, tlsInfo.FingerprintSHA256)
 	}
-	if resp.TLS.VersionID != state.Version || resp.TLS.CipherSuiteID != state.CipherSuite ||
-		resp.TLS.ALPN != state.NegotiatedProtocol || !strings.EqualFold(resp.TLS.SNI, *sni) {
+	if tlsInfo.VersionID != state.Version || tlsInfo.CipherSuiteID != state.CipherSuite ||
+		tlsInfo.ALPN != state.NegotiatedProtocol || !strings.EqualFold(tlsInfo.SNI, *sni) {
 		fatalf("server-observed TLS negotiation mismatch: server=%+v local={version=%#x cipher=%#x alpn=%q sni=%q}",
-			*resp.TLS, state.Version, state.CipherSuite, state.NegotiatedProtocol, *sni)
+			tlsInfo, state.Version, state.CipherSuite, state.NegotiatedProtocol, *sni)
 	}
-	if len(resp.TLS.OfferedCipherSuites) == 0 || len(resp.TLS.OfferedSignatureSchemes) == 0 || len(resp.TLS.OfferedGroups) == 0 || len(resp.TLS.OfferedALPN) == 0 {
-		fatalf("server returned incomplete ClientHello feature lists: %+v", *resp.TLS)
+	if len(tlsInfo.OfferedCipherSuites) == 0 || len(tlsInfo.OfferedSignatureSchemes) == 0 || len(tlsInfo.OfferedGroups) == 0 || len(tlsInfo.OfferedALPN) == 0 {
+		fatalf("server returned incomplete ClientHello feature lists: %+v", tlsInfo)
 	}
 	if !resp.Encrypt || (resp.EncAlgo != 2 && resp.EncAlgo != 4 && resp.EncAlgo != 5 && resp.EncAlgo != 6) {
 		fatalf("unexpected encryption negotiation: enabled=%v algo=%d", resp.Encrypt, resp.EncAlgo)
