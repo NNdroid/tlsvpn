@@ -53,7 +53,7 @@ func TestSendRespRateDirections(t *testing.T) {
 	defer func() { log = oldLog }()
 
 	var buf bytes.Buffer
-	if err := (&Server{}).sendResp(&buf, true, "OK", "cid", "sid",
+	if err := (&Server{}).sendResp(&buf, bytes.Repeat([]byte{0x42}, pskProofLen), true, "OK", "cid", "sid",
 		"10.8.0.0/24", "fd00::/80",
 		true, 30, 500, // group 语义：客户端上行总量, 客户端下行总量
 		false, 0, encAlgoGCM, "", "", "", true, true, true, protocolVersion, 3, nil); err != nil {
@@ -92,7 +92,7 @@ func TestSendRespPropagatesWriteFailure(t *testing.T) {
 	log = zap.NewNop().Sugar()
 	defer func() { log = oldLog }()
 
-	err := (&Server{}).sendResp(failingHandshakeWriter{}, true, "OK", "cid", "sid",
+	err := (&Server{}).sendResp(failingHandshakeWriter{}, bytes.Repeat([]byte{0x42}, pskProofLen), true, "OK", "cid", "sid",
 		"10.8.0.0/24", "fd00::/80",
 		false, 0, 0,
 		false, 0, encAlgoNone, "", "", "", false, false, false, 2, 1, nil)
