@@ -368,7 +368,8 @@ func main() {
 	if resp.ProtocolVersion != 6 || resp.SessionEpoch == 0 {
 		fatalf("server lacks protocol-v6 authenticated key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
 	}
-	serverExporter, exportErr := conn.ConnectionState().ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)
+	responseState := conn.ConnectionState()
+	serverExporter, exportErr := (&responseState).ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)
 	if exportErr != nil || !verifyProbeServerResponse(resp, body, serverExporter) {
 		fatalf("server handshake response authentication failed")
 	}
