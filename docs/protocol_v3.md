@@ -14,7 +14,7 @@ The application protocol version is exactly:
 protocol_version = 6
 ```
 
-A peer advertising any other version MUST be rejected. There is no v2 fallback, downgrade path, legacy magic dispatch, or alternate interpretation of v3 bytes.
+A peer advertising any other version MUST be rejected. There is no v5 fallback, downgrade path, legacy magic dispatch, or alternate interpretation of v6 bytes.
 
 The implementation currently advertises ALPN `h2`; TLS is still used as a byte-stream transport, not as HTTP/2 framing.
 
