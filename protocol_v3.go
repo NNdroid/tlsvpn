@@ -17,7 +17,7 @@ import (
 // peer's dashboard can mark the peer-active connections. Unknown control kinds
 // tear down the session by design, so mixed v4/v5 pairs will not connect;
 // upgrade both ends together.
-const protocolVersion = 5
+// v6 authenticates every successful HandshakeResp field with a distinct TLS exporter label.\n// Both peers must upgrade together; clients reject missing or invalid server proofs.\nconst protocolVersion = 6
 
 const (
 	controlKindFECParity   byte = 0x01
