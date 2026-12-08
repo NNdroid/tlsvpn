@@ -79,7 +79,7 @@ func TestSendRespRateDirections(t *testing.T) {
 	if !resp.BrutalGroups {
 		t.Error("brutal_groups 应为 true：总速率字段依赖 group 语义才成立")
 	}
-	if !verifyHandshakeRespProof(resp, bytes.Repeat([]byte{0x42}, pskProofLen)) {
+	if !verifyHandshakeRespProof(resp, data, bytes.Repeat([]byte{0x42}, pskProofLen)) {
 		t.Fatal("sendResp did not authenticate the complete successful response")
 	}
 }
