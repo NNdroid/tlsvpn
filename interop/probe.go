@@ -78,7 +78,7 @@ type handshakeResp struct {
 	EncSalt         string          `json:"enc_salt,omitempty"`
 	EncSalt2        string          `json:"enc_salt2,omitempty"`
 	SessionToken    string          `json:"session_token,omitempty"`
-	TLS             json.RawMessage `json:"tls,omitempty"`
+	TLS             *tlsHandshakeInfo `json:"tls,omitempty"`
 	PeerInfo        json.RawMessage `json:"peer_info,omitempty"`
 }
 
@@ -326,7 +326,7 @@ func main() {
 	// 协议 v4：握手 PSK 证明绑定本条 TLS 连接的 exporter 密钥材料，
 	// 静态 hashPSK 不再是可重放凭据（与主实现 crypto.go pskProofHex 一致）。
 	cs := conn.ConnectionState()
-	exporter, err := cs.ExportKeyingMaterial(pskProofLabel, nil, pskProofLen)
+	exporter, err := (&cs).ExportKeyingMaterial(pskProofLabel, nil, pskProofLen)
 	if err != nil {
 		fatalf("export TLS keying material: %v", err)
 	}
