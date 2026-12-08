@@ -33,6 +33,8 @@ import (
 const (
 	headerSize = 10
 	gcmTagSize = 16
+	serverProofLabel = "tlsvpn server response proof v1"
+	serverProofLen = 32
 )
 
 type handshakeReq struct {
