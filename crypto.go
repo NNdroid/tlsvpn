@@ -419,9 +419,6 @@ func tlsExporterFromConnLabel(conn net.Conn, label string) []byte {
 	return exp
 }
 
-// verifyCertHash 用服务器证书叶子证书的 SHA-256 指纹校验 -cert-sha256。
-// expected 为 hex 编码（大小写不敏感、允许冒号分隔格式）。返回的 mismatch
-// 用常量时间比较（hmac.Equal），避免指纹比较的时序侧信道。
 // handshakeRespProofHex authenticates every semantic HandshakeResp field.
 // The proof field itself is omitted while computing the MAC. Struct JSON
 // marshaling gives a stable field order within this protocol implementation.
@@ -458,6 +455,9 @@ func verifyHandshakeRespProof(resp HandshakeResp, exporter []byte) bool {
 	return hmac.Equal(got, want)
 }
 
+// verifyCertHash 用服务器证书叶子证书的 SHA-256 指纹校验 -cert-sha256。
+// expected 为 hex 编码（大小写不敏感、允许冒号分隔格式）。返回的 mismatch
+// 用常量时间比较（hmac.Equal），避免指纹比较的时序侧信道。
 func verifyCertHash(rawCerts [][]byte, expected string) error {
 	if len(rawCerts) == 0 {
 		return fmt.Errorf("no certificates provided")
