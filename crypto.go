@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -422,6 +423,9 @@ func tlsExporterFromConnLabel(conn net.Conn, label string) []byte {
 // handshakeRespProofHex authenticates every semantic HandshakeResp field.
 // The proof field itself is omitted while computing the MAC. Struct JSON
 // marshaling gives a stable field order within this protocol implementation.
+// handshakeRespProofHex authenticates the exact unsigned response JSON bytes.
+// The server serializes the response with server_proof set to the empty string,
+// computes this MAC, then serializes the same struct with the proof populated.
 func handshakeRespProofHex(resp HandshakeResp, exporter []byte) (string, error) {
 	if len(exporter) != pskProofLen {
 		return "", fmt.Errorf("invalid server response exporter length %d", len(exporter))
@@ -429,29 +433,38 @@ func handshakeRespProofHex(resp HandshakeResp, exporter []byte) (string, error) 
 	resp.ServerProof = ""
 	payload, err := json.Marshal(resp)
 	if err != nil {
-		return "", fmt.Errorf("marshal server response proof payload: %w", err)
+		return "", fmt.Errorf("marshal unsigned server response: %w", err)
 	}
+	return serverResponseProofForPayload(payload, exporter), nil
+}
+
+func serverResponseProofForPayload(payload, exporter []byte) string {
 	mac := hmac.New(sha256.New, exporter)
 	_, _ = mac.Write([]byte("tlsvpn handshake response authentication v1\x00"))
 	_, _ = mac.Write(payload)
-	return hex.EncodeToString(mac.Sum(nil)), nil
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// verifyHandshakeRespProof uses constant-time comparison and rejects missing,
-// malformed, or incorrectly bound response proofs.
-func verifyHandshakeRespProof(resp HandshakeResp, exporter []byte) bool {
-	got, err := hex.DecodeString(resp.ServerProof)
-	if err != nil || len(got) != sha256.Size {
+// verifyHandshakeRespProof authenticates the exact received JSON bytes. It
+// replaces only the single parsed server_proof value with an empty string;
+// this avoids cross-language JSON re-serialization and escaping differences.
+func verifyHandshakeRespProof(resp HandshakeResp, rawJSON, exporter []byte) bool {
+	if len(exporter) != pskProofLen || len(resp.ServerProof) != sha256.Size*2 {
 		return false
 	}
-	wantHex, err := handshakeRespProofHex(resp, exporter)
+	if _, err := hex.DecodeString(resp.ServerProof); err != nil {
+		return false
+	}
+	needle := []byte(`"server_proof":"` + resp.ServerProof + `"`)
+	if bytes.Count(rawJSON, needle) != 1 {
+		return false
+	}
+	unsigned := bytes.Replace(rawJSON, needle, []byte(`"server_proof":""`), 1)
+	want, err := hex.DecodeString(serverResponseProofForPayload(unsigned, exporter))
 	if err != nil {
 		return false
 	}
-	want, err := hex.DecodeString(wantHex)
-	if err != nil {
-		return false
-	}
+	got, _ := hex.DecodeString(resp.ServerProof)
 	return hmac.Equal(got, want)
 }
 
