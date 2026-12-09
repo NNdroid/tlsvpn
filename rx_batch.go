@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,7 +19,10 @@ type rxSessionBatch struct {
 	fec        *fecDecoder
 	generation uint64
 	fail       func(error)
+	queuedAt   time.Time
 }
+
+func rxDiagEnabled() bool { return os.Getenv("TLSVPN_RX_DIAG") == "1" }
 
 func newRXSessionBatch() any { return new(rxSessionBatch) }
 
@@ -29,6 +34,7 @@ func getRXSessionBatch() *rxSessionBatch {
 	b.fec = nil
 	b.generation = 0
 	b.fail = nil
+	b.queuedAt = time.Time{}
 	return b
 }
 func putRXSessionBatch(b *rxSessionBatch) {
@@ -40,6 +46,7 @@ func putRXSessionBatch(b *rxSessionBatch) {
 	b.fec = nil
 	b.generation = 0
 	b.fail = nil
+	b.queuedAt = time.Time{}
 	rxSessionBatchPool.Put(b)
 }
 func freeRXSessionBatch(b *rxSessionBatch) {
@@ -234,6 +241,11 @@ func (w *rxSessionWorker) process(work rxSessionWork) {
 		return
 	}
 	defer putRXSessionBatch(b)
+	if rxDiagEnabled() && !b.queuedAt.IsZero() {
+		if wait := time.Since(b.queuedAt); wait >= 50*time.Millisecond {
+			log.Printf("[rx-diag] session actor queue wait=%s frames=%d queued=%d/%d", wait, b.n, len(w.queue), cap(w.queue))
+		}
+	}
 	if b.generation != w.generation.Load() {
 		freeFrames(b.frames[:b.n])
 		return
@@ -336,8 +348,17 @@ func (p *rxBatchProducer) Flush() {
 		putRXSessionBatch(b)
 		return
 	}
+	if rxDiagEnabled() {
+		b.queuedAt = time.Now()
+	}
+	started := time.Now()
 	if !p.worker.enqueue(rxSessionWork{batch: b}) {
 		freeRXSessionBatch(b)
+	}
+	if rxDiagEnabled() {
+		if blocked := time.Since(started); blocked >= 50*time.Millisecond {
+			log.Printf("[rx-diag] session actor enqueue blocked=%s queued=%d/%d", blocked, len(p.worker.queue), cap(p.worker.queue))
+		}
 	}
 }
 
