@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	stdlog "log"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -243,7 +243,7 @@ func (w *rxSessionWorker) process(work rxSessionWork) {
 	defer putRXSessionBatch(b)
 	if rxDiagEnabled() && !b.queuedAt.IsZero() {
 		if wait := time.Since(b.queuedAt); wait >= 50*time.Millisecond {
-			log.Printf("[rx-diag] session actor queue wait=%s frames=%d queued=%d/%d", wait, b.n, len(w.queue), cap(w.queue))
+			stdlog.Printf("[rx-diag] session actor queue wait=%s frames=%d queued=%d/%d", wait, b.n, len(w.queue), cap(w.queue))
 		}
 	}
 	if b.generation != w.generation.Load() {
@@ -357,7 +357,7 @@ func (p *rxBatchProducer) Flush() {
 	}
 	if rxDiagEnabled() {
 		if blocked := time.Since(started); blocked >= 50*time.Millisecond {
-			log.Printf("[rx-diag] session actor enqueue blocked=%s queued=%d/%d", blocked, len(p.worker.queue), cap(p.worker.queue))
+			stdlog.Printf("[rx-diag] session actor enqueue blocked=%s queued=%d/%d", blocked, len(p.worker.queue), cap(p.worker.queue))
 		}
 	}
 }
