@@ -1,6 +1,7 @@
 package main
 
 import (
+	stdlog "log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,9 +27,10 @@ const reorderOutQueue = 256
 const reorderBatchHotCap = 64
 
 type reorderBatch struct {
-	frames [reorderBatchHotCap][]byte
-	n      int
-	next   *reorderBatch
+	frames   [reorderBatchHotCap][]byte
+	n        int
+	next     *reorderBatch
+	queuedAt time.Time
 }
 
 func newReorderBatch() any { return new(reorderBatch) }
@@ -39,6 +41,7 @@ func getReorderBatch() *reorderBatch {
 	b := reorderBatchPool.Get().(*reorderBatch)
 	b.n = 0
 	b.next = nil
+	b.queuedAt = time.Time{}
 	return b
 }
 
@@ -49,6 +52,7 @@ func putReorderBatch(b *reorderBatch) {
 	clear(b.frames[:b.n])
 	b.n = 0
 	b.next = nil
+	b.queuedAt = time.Time{}
 	reorderBatchPool.Put(b)
 }
 
@@ -415,6 +419,12 @@ func (rb *ReorderBuffer) deliver(batch *reorderBatch) {
 	if batch == nil {
 		return
 	}
+	if rxDiagEnabled() {
+		now := time.Now()
+		for b := batch; b != nil; b = b.next {
+			b.queuedAt = now
+		}
+	}
 	select {
 	case rb.outChan <- batch:
 	case <-rb.closed:
@@ -447,10 +457,21 @@ func (rb *ReorderBuffer) outWorker() {
 func (rb *ReorderBuffer) outputBatch(batch *reorderBatch) {
 	for batch != nil {
 		next := batch.next
+		if rxDiagEnabled() && !batch.queuedAt.IsZero() {
+			if wait := time.Since(batch.queuedAt); wait >= 50*time.Millisecond {
+				stdlog.Printf("[rx-diag] reorder output queue wait=%s frames=%d", wait, batch.n)
+			}
+		}
 		for i := 0; i < batch.n; i++ {
 			frame := batch.frames[i]
 			if rb.outFunc != nil && len(frame) > 0 {
+				started := time.Now()
 				rb.outFunc(frame)
+				if rxDiagEnabled() {
+					if elapsed := time.Since(started); elapsed >= 50*time.Millisecond {
+						stdlog.Printf("[rx-diag] TAP delivery callback blocked=%s frame_bytes=%d", elapsed, len(frame))
+					}
+				}
 				if rb.outOwned {
 					continue
 				}
