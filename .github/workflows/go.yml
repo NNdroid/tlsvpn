@@ -147,4 +147,6 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       go_ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      rs_ref: ${{ github.head_ref || 'main' }}
+      # e2e.yml promotes a matching Rust branch only when it actually exists.
+      # Passing github.head_ref here bypasses that fallback on Go-only PRs.
+      rs_ref: main
