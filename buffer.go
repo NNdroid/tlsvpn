@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	stdlog "log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -459,7 +459,7 @@ func (rb *ReorderBuffer) outputBatch(batch *reorderBatch) {
 		next := batch.next
 		if rxDiagEnabled() && !batch.queuedAt.IsZero() {
 			if wait := time.Since(batch.queuedAt); wait >= 50*time.Millisecond {
-				log.Printf("[rx-diag] reorder output queue wait=%s frames=%d", wait, batch.n)
+				stdlog.Printf("[rx-diag] reorder output queue wait=%s frames=%d", wait, batch.n)
 			}
 		}
 		for i := 0; i < batch.n; i++ {
@@ -469,7 +469,7 @@ func (rb *ReorderBuffer) outputBatch(batch *reorderBatch) {
 				rb.outFunc(frame)
 				if rxDiagEnabled() {
 					if elapsed := time.Since(started); elapsed >= 50*time.Millisecond {
-						log.Printf("[rx-diag] TAP delivery callback blocked=%s frame_bytes=%d", elapsed, len(frame))
+						stdlog.Printf("[rx-diag] TAP delivery callback blocked=%s frame_bytes=%d", elapsed, len(frame))
 					}
 				}
 				if rb.outOwned {
