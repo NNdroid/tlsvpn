@@ -299,6 +299,7 @@ func (s *rttProbeScheduler) run() {
 		case <-s.ctx.Done():
 			return
 		case <-s.kickCh:
+			s.sweepDirectionalLoss()
 			if s.enabled.Load() {
 				// kick 语义=拓扑可能变了（后端注册/stall 恢复）：置满收敛爆发，
 				// 让新路径的全生成集在数百毫秒内覆盖，而不是等轮转 ~2.5s。
@@ -307,6 +308,7 @@ func (s *rttProbeScheduler) run() {
 			}
 			s.resetTimer()
 		case <-s.timerCh:
+			s.sweepDirectionalLoss()
 			if s.enabled.Load() {
 				s.issueRound()
 			}
@@ -449,6 +451,14 @@ func (s *rttProbeScheduler) emitProbe(srcConn, replyOn int) {
 }
 
 // sweepPending 清理过期/超量 pending。
+func (s *rttProbeScheduler) sweepDirectionalLoss() {
+	now := time.Now()
+	s.inboundSeq.sweep(now)
+	s.returnSeq.sweep(now)
+	s.publishSequenceSnapshot(s.inboundSeq.stats, true)
+	s.publishSequenceSnapshot(s.returnSeq.stats, false)
+}
+
 func (s *rttProbeScheduler) sweepPending() {
 	now := time.Now()
 	for nonce, p := range s.pending {
