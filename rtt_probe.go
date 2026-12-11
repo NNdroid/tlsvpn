@@ -136,15 +136,26 @@ func isRttProbeFrame(payload []byte) bool {
 	return k == controlKindRttProbe || k == controlKindRttReply
 }
 
-// patchRttProbeSendTS 发送 goroutine 在 Write 前写入发送时间戳（固定偏移）。
-// 仅探针（0x03）需要；回包（0x04）保留回显值。sendBuffer 为 appendPaddedFrame
-// 输出，探针载荷起点 = 10（帧头）。
+// RTT timestamps are echoed back to the originating endpoint, so they can use
+// a process-local monotonic epoch. This avoids wall-clock steps contaminating RTT.
+var rttMonotonicEpoch = time.Now()
+
+func monotonicProbeNS(now time.Time) uint64 {
+	d := now.Sub(rttMonotonicEpoch)
+	if d <= 0 {
+		return 1
+	}
+	return uint64(d)
+}
+
+// patchRttProbeSendTS writes a process-local monotonic timestamp. The peer only
+// echoes this field; it must never compare it with its own clock.
 func patchRttProbeSendTS(sendBuffer []byte, now time.Time) {
 	off := 10 + rttProbeOffSendTS
 	if off+8 > len(sendBuffer) {
 		return
 	}
-	binary.BigEndian.PutUint64(sendBuffer[off:off+8], uint64(now.UnixNano()))
+	binary.BigEndian.PutUint64(sendBuffer[off:off+8], monotonicProbeNS(now))
 }
 
 // rttProbeFrame 读循环 → 调度 goroutine 的投递结构。
