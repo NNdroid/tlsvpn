@@ -228,17 +228,14 @@ Current typed control kinds:
 ```text
 0x01  FEC_PARITY
 0x02  FEC_MODE
-0x05  CLOCK_PROBE (deprecated diagnostic; never a trusted calibration)
-0x06  CLOCK_REPLY (deprecated diagnostic; never a trusted calibration)
 0x07  ACTIVE_PATHS
 0x08  MEASUREMENT_PROBE
 0x09  MEASUREMENT_REPLY
 ```
 
-The v6 RTT kinds `0x03` and `0x04` are invalid in protocol v7. The v7 RTT
-scheduler uses `0x08` and `0x09`. The old four-timestamp clock diagnostic
-kinds remain temporarily accepted for staged removal, but their output is
-never exposed as a calibrated clock offset. Unknown kinds are protocol errors.
+The v6 RTT kinds `0x03`/`0x04` and four-timestamp clock kinds `0x05`/`0x06`
+are invalid in protocol v7. They are not parsed, dispatched, or negotiated.
+Unknown kinds are protocol errors.
 
 An empty `seq=0` payload is KEEPALIVE and has no `control_kind` byte.
 
