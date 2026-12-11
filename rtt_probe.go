@@ -278,16 +278,14 @@ func (s *rttProbeScheduler) stop() { s.cancel() }
 
 // onFrame 读循环回调（在物理连接读 goroutine 内调用，必须非阻塞）。
 func (s *rttProbeScheduler) onFrame(payload []byte, srcConn int) {
-	if !isMeasurementProbeFrame(payload) {
-		return
-	}
+	recvAt := time.Now()
 	fr, err := parseMeasurementProbeFrame(payload)
 	if err != nil {
 		return
 	}
 	select {
 	case s.replies <- rttProbeFrame{kind: fr.kind, epoch: fr.epoch, nonce: fr.sequence, replyOn: fr.replyOn,
-		sendTS: fr.sendNS, peerRecvNS: fr.peerRecvNS, peerSendNS: fr.peerSendNS, srcConn: srcConn, recvAt: time.Now()}:
+		sendTS: fr.sendNS, peerRecvNS: fr.peerRecvNS, peerSendNS: fr.peerSendNS, srcConn: srcConn, recvAt: recvAt}:
 	default:
 		// 通道满则丢弃该帧；探针可容忍偶发丢失（下一轮补测）。
 	}
