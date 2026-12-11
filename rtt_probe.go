@@ -485,7 +485,7 @@ func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 	if b := s.resolveConn(p.srcConn); b != nil {
 		b.probeTimeoutStreak.Store(0)
 	}
-	recvNS := uint64(fr.recvAt.UnixNano())
+	recvNS := monotonicProbeNS(fr.recvAt)
 	if fr.sendTS == 0 || fr.sendTS > recvNS {
 		return // 无有效 send_ts 或时钟异常，丢弃
 	}
