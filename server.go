@@ -2210,8 +2210,13 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 			// 共用），即使排队也测得精确发送时刻。
 			sendBuffer = sendBuffer[:0]
 			sendBuffer, _ = appendPaddedFrame(sendBuffer, VPNFrame{Seq: 0, Data: probe}, nil, padRecordLimit)
-			if len(probe) > 0 && (probe[0] == controlKindRttProbe || probe[0] == controlKindClockProbe) {
-				patchRttProbeSendTS(sendBuffer, time.Now())
+			if len(probe) > 0 {
+				switch probe[0] {
+				case controlKindRttProbe:
+					patchRttProbeSendTS(sendBuffer, time.Now())
+				case controlKindClockProbe:
+					patchClockOffsetSendTS(sendBuffer, time.Now())
+				}
 			}
 			refreshWriteDeadline()
 			if _, err := conn.Write(sendBuffer); err != nil {
