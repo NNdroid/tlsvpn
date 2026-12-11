@@ -19,7 +19,7 @@ import (
 // upgrade both ends together.
 // v6 authenticates every successful HandshakeResp field with a distinct TLS exporter label.
 // Both peers must upgrade together; clients reject missing or invalid server proofs.
-const protocolVersion = 6
+const protocolVersion = 7
 
 const (
 	controlKindFECParity   byte = 0x01
@@ -60,7 +60,8 @@ func parseControlKind(payload []byte) (byte, error) {
 	switch payload[0] {
 	case controlKindFECParity, controlKindFECMode, controlKindActivePaths,
 		controlKindRttProbe, controlKindRttReply,
-		controlKindClockProbe, controlKindClockReply:
+		controlKindClockProbe, controlKindClockReply,
+		controlKindMeasurementProbe, controlKindMeasurementReply:
 		return payload[0], nil
 	default:
 		return 0, fmt.Errorf("unsupported control kind 0x%02x", payload[0])
