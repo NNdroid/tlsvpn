@@ -3126,8 +3126,10 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 			// 故共用同一 patch 路径；写两次无副作用。
 			if len(probe) > 0 {
 				switch probe[0] {
-				case controlKindRttProbe:
-					patchRttProbeSendTS(sendBuffer, time.Now())
+				case controlKindMeasurementProbe:
+					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindMeasurementReply:
+					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
 				case controlKindClockProbe:
 					patchClockOffsetSendTS(sendBuffer, time.Now())
 				}
