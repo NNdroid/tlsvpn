@@ -35,6 +35,24 @@ func TestDirectionalSequenceTrackerReorderDuplicateAndLate(t *testing.T) {
 	if ratio,ok:=directionalLossRatio(tr.stats.Received,tr.stats.Lost);!ok||ratio<=0 { t.Fatalf("loss ratio=(%v,%v)",ratio,ok) }
 }
 
+func TestLargeSequenceGapWaitsForReorderDeadline(t *testing.T) {
+	tr := newDirectionalSequenceTracker()
+	now := time.Now()
+	tr.observe(9, 1, now)
+	tr.observe(9, 5000, now)
+	if tr.stats.Lost != 0 || tr.stats.Pending != 4998 {
+		t.Fatalf("large gap finalized too early: %+v", tr.stats)
+	}
+	tr.sweep(now.Add(directionalReorderDeadline - time.Millisecond))
+	if tr.stats.Lost != 0 {
+		t.Fatalf("loss finalized before deadline: %+v", tr.stats)
+	}
+	tr.sweep(now.Add(directionalReorderDeadline + time.Millisecond))
+	if tr.stats.Lost != 4998 || tr.stats.Pending != 0 {
+		t.Fatalf("large gap finalization = %+v", tr.stats)
+	}
+}
+
 func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 	var tr directionalVariationTracker
 	if _,ok:=tr.observe(1,1,100,200);ok { t.Fatal("first sample should establish baseline") }
