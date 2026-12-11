@@ -106,22 +106,34 @@ Every published directional metric carries direction, window start/end,
 sample count, validity/calibration state, and uncertainty where applicable.
 Unknown values are represented as unknown, never as zero.
 
-## 7. Compatibility and rollout
+## 7. Protocol v7 and rollout
 
-The existing RTT and clock-probe frame layouts remain unchanged in this phase.
-New directional sequence fields or calibration metadata require explicit
-protocol capability negotiation and cross-version tests before activation.
-Go and Rust must consume the same golden vectors in
-`testdata/one_way_delay_vectors.json`.
+Backward compatibility is intentionally not supported. Both endpoints MUST run
+protocol v7; mixed v6/v7 peers do not connect, and there is no downgrade or
+legacy-frame fallback.
+
+The v7 measurement frame is the 38-byte paired probe/reply defined in
+`docs/protocol_v3.md`:
+- probe: epoch, sequence, return-path selector, sender monotonic timestamp;
+- reply: echoed epoch/sequence/sender timestamp, peer receive timestamp, and
+  peer reply-send timestamp.
+
+Go and Rust MUST use identical field offsets, big-endian encoding, validation,
+sequence epoch semantics, sample eligibility, and metric units. The shared
+`testdata/one_way_delay_vectors.json` and
+`testdata/protocol_golden.json` fixtures are normative cross-language vectors.
 
 Rollout order:
-1. Land this contract and shared vectors in both repositories.
-2. Add matching pure-function tests and cross-language wire/vector tests.
-3. Correct local RTT clock handling and implement directional variation/loss.
-4. Add independently calibrated clock support; keep absolute one-way delay
-   unavailable until its error bound is verified.
-5. Shadow-publish new metrics, compare Go/Rust results, then switch routing
-   only after parity and regression tests pass.
+1. Upgrade Go and Rust wire codecs and reject all v6 RTT/clock probe kinds.
+2. Route live schedulers through v7 paired probes and local monotonic timestamps.
+3. Enable directional sequence/reorder/loss accounting and per-path delay variation.
+4. Publish the same API fields in both implementations and render them in WebUI.
+5. Run Go↔Rust interoperability and asymmetric-path/loss/reorder tests.
+6. Keep routing on existing policy until shadow-mode parity and regression tests pass.
+
+Absolute one-way delay remains unavailable until independently calibrated clocks
+provide a defensible synchronization error bound. No RTT/2 or four-timestamp
+offset estimate is accepted as a substitute.
 
 ## 8. Required validation scenarios
 
