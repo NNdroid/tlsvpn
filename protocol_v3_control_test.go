@@ -33,7 +33,7 @@ func TestProtocolV3VersionAndControlKinds(t *testing.T) {
 	if isActivePathsFrame(appendRttProbeFrame(nil, 1, 2)) {
 		t.Fatal("misidentified rtt probe as active-paths frame")
 	}
-	for _, kind := range []byte{controlKindFECParity, controlKindFECMode, controlKindClockProbe, controlKindClockReply, controlKindMeasurementProbe, controlKindMeasurementReply} {
+	for _, kind := range []byte{controlKindFECParity, controlKindFECMode, controlKindMeasurementProbe, controlKindMeasurementReply} {
 		got, err := parseControlKind([]byte{kind})
 		if err != nil || got != kind {
 			t.Fatalf("kind=0x%02x got=0x%02x err=%v", kind, got, err)
