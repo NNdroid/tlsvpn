@@ -7,7 +7,6 @@ import (
 
 func TestMeasurementProbeWireGoldenVectors(t *testing.T) {
 	probe := appendMeasurementProbeFrame(nil, 0x01020304, 0x05060708, 3)
-	patchMeasurementSendTS(append(make([]byte, 10), probe...), 0x1112131415161718)
 	wireProbe := append(make([]byte, 10), probe...)
 	patchMeasurementSendTS(wireProbe, 0x1112131415161718)
 	wantProbe := "080001020304050607080000000311121314151617180000000000000000"
