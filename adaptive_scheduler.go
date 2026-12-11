@@ -256,6 +256,8 @@ type schedulerConnJSON struct {
 	// ProbeAtMs 最近一次发布 fwd/ret 的 unix 毫秒；0=尚未收敛。面板据此显示
 	// "上次计算时间"。仅观测，不在 TLSVPN 线上。
 	ProbeAtMs uint64 `json:"probe_at_ms,omitempty"`
+	AbsoluteOneWayDelayAvailable bool   `json:"absolute_one_way_delay_available"`
+	ClockCalibrationState        string `json:"clock_calibration_state"`
 
 	// Protocol-v7 delay variation is a signed interval-delta measurement, not
 	// absolute one-way delay. tx is local-send→peer-receive; rx_probe is peer
@@ -463,6 +465,8 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 		RetOneWayUS:        b.retOneWayUS.Load(),
 		MinRttUS:           minRTT,
 		ProbeAtMs:          b.probeUpdatedAt.Load(),
+		AbsoluteOneWayDelayAvailable: false,
+		ClockCalibrationState:        "unavailable",
 		ProbeTimeoutStreak: b.probeTimeoutStreak.Load(),
 		TxDelayVariationNS:           b.txDelayVariationNS.Load(),
 		TxDelayVariationEWMANS:       b.txDelayVariationEWMANS.Load(),
