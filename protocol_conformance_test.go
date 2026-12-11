@@ -194,6 +194,19 @@ func buildGoldenVectors() *GoldenVectors {
 		Name: "fec_parity_k2", PayloadHex: hex.EncodeToString(parity),
 	})
 	putFrame(parity)
+
+	measurementProbe := appendMeasurementProbeFrame(nil, 0x01020304, 0x05060708, 3)
+	measurementProbeWire := append(make([]byte, 10), measurementProbe...)
+	patchMeasurementSendTS(measurementProbeWire, 0x1112131415161718)
+	gv.ControlFrames = append(gv.ControlFrames, ControlFrameVec{
+		Name: "measurement_probe", PayloadHex: hex.EncodeToString(measurementProbeWire[10:]),
+	})
+	measurementReply := appendMeasurementReplyFrame(nil, 0x01020304, 0x05060708, 0x1112131415161718)
+	measurementReplyWire := append(make([]byte, 10), measurementReply...)
+	patchMeasurementReplyTS(measurementReplyWire, 0x2122232425262728)
+	gv.ControlFrames = append(gv.ControlFrames, ControlFrameVec{
+		Name: "measurement_reply", PayloadHex: hex.EncodeToString(measurementReplyWire[10:]),
+	})
 	for _, v := range []TLSFingerprintVec{
 		{CipherSuites: []uint16{0x0a0a, 0x1301, 0x1302, 0xc02f}, SignatureSchemes: []uint16{0x0804, 0x0403}, Groups: []uint16{0x1a1a, 0x001d, 0x0017}, ALPN: []string{"h2", "http/1.1"}},
 		{CipherSuites: []uint16{0x1303}, SignatureSchemes: []uint16{}, Groups: []uint16{}, ALPN: []string{}},
