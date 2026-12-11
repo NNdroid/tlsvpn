@@ -72,6 +72,8 @@ type directionalSequenceTracker struct {
 	highest uint32
 	seen map[uint32]struct{}
 	missing map[uint32]time.Time
+	overflowMissing uint64
+	overflowAt time.Time
 	stats directionalSequenceSnapshot
 }
 
@@ -84,6 +86,8 @@ func newDirectionalSequenceTracker() directionalSequenceTracker {
 
 func (t *directionalSequenceTracker) reset(epoch uint32) {
 	t.epoch, t.highest = epoch, 0
+	t.overflowMissing = 0
+	t.overflowAt = time.Time{}
 	clear(t.seen)
 	clear(t.missing)
 	t.stats = directionalSequenceSnapshot{}
@@ -121,7 +125,8 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 	}
 	gap := sequence - t.highest - 1
 	if gap > directionalSequenceHistory {
-		t.stats.Lost += uint64(gap - directionalSequenceHistory)
+		if t.overflowMissing == 0 { t.overflowAt = now }
+		t.overflowMissing += uint64(gap - directionalSequenceHistory)
 		start := sequence - directionalSequenceHistory
 		for s := start; s < sequence; s++ {
 			t.missing[s] = now
@@ -138,6 +143,11 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 }
 
 func (t *directionalSequenceTracker) sweep(now time.Time) {
+	if t.overflowMissing > 0 && now.Sub(t.overflowAt) >= directionalReorderDeadline {
+		t.stats.Lost += t.overflowMissing
+		t.overflowMissing = 0
+		t.overflowAt = time.Time{}
+	}
 	for sequence, missingAt := range t.missing {
 		if now.Sub(missingAt) >= directionalReorderDeadline {
 			delete(t.missing, sequence)
@@ -149,7 +159,7 @@ func (t *directionalSequenceTracker) sweep(now time.Time) {
 
 func (t *directionalSequenceTracker) prune() {
 	if t.highest <= directionalSequenceHistory {
-		t.stats.Pending = uint64(len(t.missing))
+		t.stats.Pending = uint64(len(t.missing)) + t.overflowMissing
 		return
 	}
 	floor := t.highest - directionalSequenceHistory
@@ -158,7 +168,7 @@ func (t *directionalSequenceTracker) prune() {
 			delete(t.seen, seq)
 		}
 	}
-	t.stats.Pending = uint64(len(t.missing))
+	t.stats.Pending = uint64(len(t.missing)) + t.overflowMissing
 }
 
 type directionalVariationSample struct {
