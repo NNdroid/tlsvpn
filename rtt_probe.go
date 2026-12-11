@@ -160,12 +160,14 @@ func patchRttProbeSendTS(sendBuffer []byte, now time.Time) {
 
 // rttProbeFrame 读循环 → 调度 goroutine 的投递结构。
 type rttProbeFrame struct {
-	kind    byte
-	nonce   uint32
-	replyOn uint32
-	sendTS  uint64
-	srcConn int       // 该帧到达的连接 index（读循环已知）
-	recvAt  time.Time // 读循环接收时刻（精确 RTT 测量）
+	kind        byte
+	epoch       uint32
+	nonce       uint32
+	replyOn     uint32
+	sendTS      uint64
+	replySendTS uint64
+	srcConn     int
+	recvAt      time.Time
 }
 
 type pendingProbe struct {
@@ -207,6 +209,7 @@ type rttProbeScheduler struct {
 	// （断线重拨/网络切换）时清 decay 键，防止新连接继承旧连接的时延地板。
 	lastBackend map[int]*Backend
 	nonce       uint32
+	epoch       uint32 // 本端发起探针流的 session epoch，隔离重连前的迟到回包
 	rotate      int // 生成集轮转游标
 	burst       int // 剩余收敛爆发轮数（kick/重拨时置满，每轮递减）
 	refConn     int
@@ -235,9 +238,11 @@ func newRttProbeScheduler(ctx context.Context, resolveConn func(int) *Backend, a
 		recentN:      make(map[[2]uint32]int, 32),
 		lastBackend:  make(map[int]*Backend, 8),
 		nonce:        0,
+		epoch:        uint32(mathrand.Uint64()),
 		replies:      make(chan rttProbeFrame, 64),
 		kickCh:       make(chan struct{}, 1),
 	}
+	if s.epoch == 0 { s.epoch = 1 }
 	s.timer = time.NewTimer(rttProbeBaseInterval)
 	s.timerCh = s.timer.C
 	return s
@@ -262,15 +267,16 @@ func (s *rttProbeScheduler) stop() { s.cancel() }
 
 // onFrame 读循环回调（在物理连接读 goroutine 内调用，必须非阻塞）。
 func (s *rttProbeScheduler) onFrame(payload []byte, srcConn int) {
-	if !isRttProbeFrame(payload) {
+	if !isMeasurementProbeFrame(payload) {
 		return
 	}
-	kind, nonce, replyOn, sendTS, err := parseRttProbeFrame(payload)
+	fr, err := parseMeasurementProbeFrame(payload)
 	if err != nil {
 		return
 	}
 	select {
-	case s.replies <- rttProbeFrame{kind: kind, nonce: nonce, replyOn: replyOn, sendTS: sendTS, srcConn: srcConn, recvAt: time.Now()}:
+	case s.replies <- rttProbeFrame{kind: fr.kind, epoch: fr.epoch, nonce: fr.sequence, replyOn: fr.replyOn,
+		sendTS: fr.sendNS, replySendTS: fr.replySendNS, srcConn: srcConn, recvAt: time.Now()}:
 	default:
 		// 通道满则丢弃该帧；探针可容忍偶发丢失（下一轮补测）。
 	}
@@ -297,7 +303,7 @@ func (s *rttProbeScheduler) run() {
 			}
 			s.resetTimer()
 		case fr := <-s.replies:
-			if fr.kind == controlKindRttProbe {
+			if fr.kind == controlKindMeasurementProbe {
 				s.respond(fr)
 			} else {
 				s.absorb(fr)
@@ -424,7 +430,7 @@ func (s *rttProbeScheduler) emitProbe(srcConn, replyOn int) {
 	nonce := s.nonce
 	s.pending[nonce] = pendingProbe{srcConn: srcConn, replyOn: replyOn, issued: time.Now()}
 	s.sweepPending()
-	payload := appendRttProbeFrame(nil, nonce, uint32(replyOn))
+	payload := appendMeasurementProbeFrame(nil, s.epoch, nonce, uint32(replyOn))
 	select {
 	case b.probeCh <- payload:
 	default:
@@ -466,7 +472,7 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 	if b == nil || b.probeCh == nil {
 		return
 	}
-	payload := appendRttReplyFrame(nil, uint64(fr.nonce), fr.sendTS)
+	payload := appendMeasurementReplyFrame(nil, fr.epoch, fr.nonce, fr.sendTS)
 	select {
 	case b.probeCh <- payload:
 	default:
@@ -476,7 +482,7 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 // absorb 收到回包：查 nonce、算 RTT、更新 decayed-min、重算 fwd/ret。
 func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 	p, ok := s.pending[fr.nonce]
-	if !ok {
+	if !ok || fr.epoch != s.epoch {
 		return
 	}
 	delete(s.pending, fr.nonce)
@@ -486,7 +492,7 @@ func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 		b.probeTimeoutStreak.Store(0)
 	}
 	recvNS := monotonicProbeNS(fr.recvAt)
-	if fr.sendTS == 0 || fr.sendTS > recvNS {
+	if fr.sendTS == 0 || fr.sendTS > recvNS || fr.replySendTS == 0 {
 		return // 无有效 send_ts 或时钟异常，丢弃
 	}
 	rtt := recvNS - fr.sendTS
