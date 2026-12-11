@@ -44,11 +44,6 @@ func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, c
 	case controlKindRttProbe, controlKindRttReply:
 		// v7 不再发出 v6 RTT 探针；旧 kind 不作为兼容路径接受。
 		return false
-	case controlKindClockProbe, controlKindClockReply:
-		if clock != nil && isClockOffsetFrame(frame) {
-			clock.onFrame(frame, connIndex)
-			return true
-		}
 	}
 	// 0x01/0x02（FEC parity/mode）与其余未知 kind 不在此认领：前者属于 FEC
 	// 会话管线（门控后按协商状态分发），后者按违规断链。
