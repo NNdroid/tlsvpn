@@ -240,10 +240,9 @@ An empty `seq=0` payload is KEEPALIVE and has no `control_kind` byte.
 
 ## 8.1 Directional measurement probe/reply (protocol v7)
 
-Protocol v7 defines one paired probe format for both directions. It replaces the
-conceptual split between RTT sampling and an independently inferred clock offset.
-The current rollout adds the codec first; runtime scheduling and metric publication
-are completed in the next implementation stage.
+Protocol v7 uses one paired probe format. Each endpoint stamps events in its own
+monotonic clock domain. The timestamps are never subtracted across hosts; paired
+interval deltas independently measure forward and reverse delay variation.
 
 Both frame payloads are exactly 38 bytes:
 
@@ -254,37 +253,40 @@ Both frame payloads are exactly 38 bytes:
 +-------+-------+-------------+-------------+-------------+
 | sender_monotonic_ns u64                                  |
 +----------------------------------------------------------+
-| reply_sender_monotonic_ns u64                            |
+| peer_receive_monotonic_ns u64                            |
++----------------------------------------------------------+
+| peer_reply_send_monotonic_ns u64                         |
 +----------------------------------------------------------+
 ```
 
 All integers are unsigned big-endian. `flags` MUST be zero. `epoch` and
-`sequence` MUST be nonzero. The sequence is monotonic within the originating
+`sequence` MUST be nonzero. Sequence is monotonic within the originating
 session epoch; a new epoch resets it. The physical receive path is determined
-from the connection carrying the frame and is not trusted from a peer-supplied
-path index.
+from the connection carrying the frame, never from a peer-supplied path index.
 
 - `0x08 MEASUREMENT_PROBE`: `reply_on` selects the physical return path;
-  `sender_monotonic_ns` is patched immediately before write;
-  `reply_sender_monotonic_ns` MUST be zero.
+  `sender_monotonic_ns` is patched immediately before write; both peer
+  timestamp fields MUST be zero.
 - `0x09 MEASUREMENT_REPLY`: echoes `epoch`, `sequence`, and the original
-  `sender_monotonic_ns`; `reply_on` MUST be zero;
-  `reply_sender_monotonic_ns` is patched immediately before reply write.
+  `sender_monotonic_ns`; `reply_on` MUST be zero.
+  `peer_receive_monotonic_ns` records when the responder received the probe;
+  `peer_reply_send_monotonic_ns` is patched immediately before reply write.
 
-The two timestamps belong to different hosts' monotonic clock domains. They MUST
-NOT be directly subtracted. For each direction, delay variation is computed from
-successive samples as:
+For successive paired samples, the initiator computes:
 
 ```text
-(receiver_monotonic_delta) - (sender_monotonic_delta)
+forward_variation = peer_receive_delta - sender_send_delta
+reverse_variation = local_receive_delta - peer_reply_send_delta
 ```
 
-A fixed clock offset cancels. Clock-rate drift remains an error source and must
-be bounded or reported. Directional loss is computed from sequence gaps only
-after the common reorder/late-arrival deadline. Sequence tracking is global per
-direction and epoch; per-path delay-variation state is partitioned by the actual
-receiving path. Duplicates do not increase received count; late arrivals are
-reported separately.
+A fixed clock offset cancels in each interval difference. Clock-rate drift,
+timestamp capture placement, and scheduling delay remain error sources and
+must be bounded or reported. The responder can independently track incoming
+probe sequence gaps and forward delay variation. The initiator tracks reply
+sequence gaps and reverse delay variation. Per-path variation state is keyed
+by the actual receiving path. Duplicates do not increase received count; loss
+is finalized only after the common reorder/late-arrival deadline; late packets
+are reported separately and never rewrite finalized loss.
 
 Absolute one-way delay is not defined by this frame. It remains unavailable
 unless the endpoints have independently calibrated clocks with a defensible
