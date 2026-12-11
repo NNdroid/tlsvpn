@@ -116,12 +116,15 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 		} else {
 			t.stats.Lost++
 			t.stats.Late++
+			t.seen[sequence] = struct{}{}
 		}
 		t.prune()
 		return
 	}
 	if sequence <= t.highest {
 		t.stats.Late++
+		t.seen[sequence] = struct{}{}
+		t.prune()
 		return
 	}
 
