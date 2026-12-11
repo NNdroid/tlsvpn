@@ -2212,8 +2212,10 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 			sendBuffer, _ = appendPaddedFrame(sendBuffer, VPNFrame{Seq: 0, Data: probe}, nil, padRecordLimit)
 			if len(probe) > 0 {
 				switch probe[0] {
-				case controlKindRttProbe:
-					patchRttProbeSendTS(sendBuffer, time.Now())
+				case controlKindMeasurementProbe:
+					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindMeasurementReply:
+					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
 				case controlKindClockProbe:
 					patchClockOffsetSendTS(sendBuffer, time.Now())
 				}
