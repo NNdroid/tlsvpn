@@ -91,6 +91,24 @@ func TestLargeSequenceGapWaitsForReorderDeadline(t *testing.T) {
 	}
 }
 
+func TestOversizedGapsKeepIndependentDeadlines(t *testing.T) {
+	tr := newDirectionalSequenceTracker()
+	now := time.Now()
+	tr.observe(9, 1, now)
+	tr.observe(9, 5000, now)
+	tr.observe(9, 10000, now.Add(1900*time.Millisecond))
+
+	tr.sweep(now.Add(2100 * time.Millisecond))
+	if tr.stats.Lost != 4998 || tr.stats.Pending != 4999 {
+		t.Fatalf("first gap deadline should expire independently: %+v", tr.stats)
+	}
+
+	tr.sweep(now.Add(4 * time.Second))
+	if tr.stats.Lost != 9997 || tr.stats.Pending != 0 {
+		t.Fatalf("second gap should expire at its own deadline: %+v", tr.stats)
+	}
+}
+
 func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 	var tr directionalVariationTracker
 
