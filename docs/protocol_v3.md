@@ -245,7 +245,7 @@ conceptual split between RTT sampling and an independently inferred clock offset
 The current rollout adds the codec first; runtime scheduling and metric publication
 are completed in the next implementation stage.
 
-Both frame payloads are exactly 30 bytes:
+Both frame payloads are exactly 38 bytes:
 
 ```text
 0       1       2             6             10            14
