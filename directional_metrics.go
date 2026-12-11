@@ -21,17 +21,17 @@ func delayVariationNS(prevSend, currSend, prevRecv, currRecv uint64) (int64, boo
 	recvDelta := currRecv - prevRecv
 	const maxInt64 = uint64(math.MaxInt64)
 	if recvDelta >= sendDelta {
-		d := recvDelta - sendDelta
-		if d > maxInt64 {
+		delta := recvDelta - sendDelta
+		if delta > maxInt64 {
 			return 0, false
 		}
-		return int64(d), true
+		return int64(delta), true
 	}
-	d := sendDelta - recvDelta
-	if d > maxInt64 {
+	delta := sendDelta - recvDelta
+	if delta > maxInt64 {
 		return 0, false
 	}
-	return -int64(d), true
+	return -int64(delta), true
 }
 
 // directionalLossRatio computes loss / (unique on-time received + finalized loss).
@@ -59,33 +59,34 @@ func nearestRankPercentile(values []uint64, percentile uint) (uint64, bool) {
 }
 
 type directionalSequenceSnapshot struct {
-	Received  uint64
-	Lost      uint64
+	Received   uint64
+	Lost       uint64
 	Duplicates uint64
-	Reordered uint64
-	Late      uint64
-	Pending   uint64
+	Reordered  uint64
+	Late       uint64
+	Pending    uint64
 }
 
 type directionalSequenceTracker struct {
-	epoch uint32
-	highest uint32
-	seen map[uint32]struct{}
-	missing map[uint32]time.Time
+	epoch           uint32
+	highest         uint32
+	seen            map[uint32]struct{}
+	missing         map[uint32]time.Time
 	overflowMissing uint64
-	overflowAt time.Time
-	stats directionalSequenceSnapshot
+	overflowAt      time.Time
+	stats           directionalSequenceSnapshot
 }
 
 func newDirectionalSequenceTracker() directionalSequenceTracker {
 	return directionalSequenceTracker{
-		seen: make(map[uint32]struct{}, directionalSequenceHistory),
+		seen:    make(map[uint32]struct{}, directionalSequenceHistory),
 		missing: make(map[uint32]time.Time, 64),
 	}
 }
 
 func (t *directionalSequenceTracker) reset(epoch uint32) {
-	t.epoch, t.highest = epoch, 0
+	t.epoch = epoch
+	t.highest = 0
 	t.overflowMissing = 0
 	t.overflowAt = time.Time{}
 	clear(t.seen)
@@ -123,17 +124,20 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 		t.stats.Late++
 		return
 	}
+
 	gap := sequence - t.highest - 1
 	if gap > directionalSequenceHistory {
-		if t.overflowMissing == 0 { t.overflowAt = now }
+		if t.overflowMissing == 0 {
+			t.overflowAt = now
+		}
 		t.overflowMissing += uint64(gap - directionalSequenceHistory)
 		start := sequence - directionalSequenceHistory
-		for s := start; s < sequence; s++ {
-			t.missing[s] = now
+		for missing := start; missing < sequence; missing++ {
+			t.missing[missing] = now
 		}
 	} else {
-		for s := t.highest + 1; s < sequence; s++ {
-			t.missing[s] = now
+		for missing := t.highest + 1; missing < sequence; missing++ {
+			t.missing[missing] = now
 		}
 	}
 	t.highest = sequence
@@ -158,41 +162,42 @@ func (t *directionalSequenceTracker) sweep(now time.Time) {
 }
 
 func (t *directionalSequenceTracker) prune() {
-	if t.highest <= directionalSequenceHistory {
-		t.stats.Pending = uint64(len(t.missing)) + t.overflowMissing
-		return
-	}
-	floor := t.highest - directionalSequenceHistory
-	for seq := range t.seen {
-		if seq < floor {
-			delete(t.seen, seq)
+	if t.highest > directionalSequenceHistory {
+		floor := t.highest - directionalSequenceHistory
+		for sequence := range t.seen {
+			if sequence < floor {
+				delete(t.seen, sequence)
+			}
 		}
 	}
 	t.stats.Pending = uint64(len(t.missing)) + t.overflowMissing
 }
 
 type directionalVariationSample struct {
-	epoch uint32
+	epoch    uint32
 	sequence uint32
-	sendNS uint64
-	recvNS uint64
+	sendNS   uint64
+	recvNS   uint64
 }
 
 type directionalVariationTracker struct {
-	last directionalVariationSample
+	last    directionalVariationSample
 	hasLast bool
-	count uint64
-	lastNS int64
-	ewmaNS int64
+	count   uint64
+	lastNS  int64
+	ewmaNS  int64
 }
 
 func (t *directionalVariationTracker) observe(epoch, sequence uint32, sendNS, recvNS uint64) (int64, bool) {
 	if epoch == 0 || sequence == 0 || sendNS == 0 || recvNS == 0 {
 		return 0, false
 	}
-	current := directionalVariationSample{epoch: epoch, sequence: sequence, sendNS: sendNS, recvNS: recvNS}
+	current := directionalVariationSample{
+		epoch: epoch, sequence: sequence, sendNS: sendNS, recvNS: recvNS,
+	}
 	if !t.hasLast || t.last.epoch != epoch {
-		t.last, t.hasLast = current, true
+		t.last = current
+		t.hasLast = true
 		t.count, t.lastNS, t.ewmaNS = 0, 0, 0
 		return 0, false
 	}
