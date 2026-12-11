@@ -480,12 +480,18 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 	recvNS := monotonicProbeNS(fr.recvAt)
 	s.inboundSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
 	s.inboundSeq.sweep(fr.recvAt)
+	s.publishSequenceSnapshot(s.inboundSeq.stats, true)
 	tr := s.inboundVariation[fr.srcConn]
 	if tr == nil {
 		tr = &directionalVariationTracker{}
 		s.inboundVariation[fr.srcConn] = tr
 	}
 	tr.observe(fr.epoch, fr.nonce, fr.sendTS, recvNS)
+	if b := s.resolveConn(fr.srcConn); b != nil {
+		b.rxProbeDelayVariationNS.Store(tr.lastNS)
+		b.rxProbeDelayVariationEWMANS.Store(tr.ewmaNS)
+		b.rxProbeDelayVariationSamples.Store(tr.count)
+	}
 	b := s.resolveConn(int(fr.replyOn))
 	if b == nil || b.probeCh == nil {
 		return
@@ -494,6 +500,37 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 	select {
 	case b.probeCh <- payload:
 	default:
+	}
+}
+
+func (s *rttProbeScheduler) publishSequenceSnapshot(snapshot directionalSequenceSnapshot, peerProbe bool) {
+	total := snapshot.Received + snapshot.Lost
+	lossPPM := uint64(0)
+	if total > 0 {
+		lossPPM = uint64(float64(snapshot.Lost) / float64(total) * 1_000_000)
+	}
+	for _, idx := range s.activeConns() {
+		b := s.resolveConn(idx)
+		if b == nil {
+			continue
+		}
+		if peerProbe {
+			b.peerProbeLossPPM.Store(lossPPM)
+			b.peerProbeReceived.Store(snapshot.Received)
+			b.peerProbeLost.Store(snapshot.Lost)
+			b.peerProbeDuplicates.Store(snapshot.Duplicates)
+			b.peerProbeReordered.Store(snapshot.Reordered)
+			b.peerProbeLate.Store(snapshot.Late)
+			b.peerProbePending.Store(snapshot.Pending)
+		} else {
+			b.replyProbeLossPPM.Store(lossPPM)
+			b.replyProbeReceived.Store(snapshot.Received)
+			b.replyProbeLost.Store(snapshot.Lost)
+			b.replyProbeDuplicates.Store(snapshot.Duplicates)
+			b.replyProbeReordered.Store(snapshot.Reordered)
+			b.replyProbeLate.Store(snapshot.Late)
+			b.replyProbePending.Store(snapshot.Pending)
+		}
 	}
 }
 
@@ -515,18 +552,29 @@ func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 	}
 	s.returnSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
 	s.returnSeq.sweep(fr.recvAt)
+	s.publishSequenceSnapshot(s.returnSeq.stats, false)
 	fwd := s.forwardVariation[p.srcConn]
 	if fwd == nil {
 		fwd = &directionalVariationTracker{}
 		s.forwardVariation[p.srcConn] = fwd
 	}
 	fwd.observe(fr.epoch, fr.nonce, fr.sendTS, fr.peerRecvNS)
+	if b := s.resolveConn(p.srcConn); b != nil {
+		b.txDelayVariationNS.Store(fwd.lastNS)
+		b.txDelayVariationEWMANS.Store(fwd.ewmaNS)
+		b.txDelayVariationSamples.Store(fwd.count)
+	}
 	ret := s.reverseVariation[p.replyOn]
 	if ret == nil {
 		ret = &directionalVariationTracker{}
 		s.reverseVariation[p.replyOn] = ret
 	}
 	ret.observe(fr.epoch, fr.nonce, fr.peerSendNS, recvNS)
+	if b := s.resolveConn(p.replyOn); b != nil {
+		b.rxReplyDelayVariationNS.Store(ret.lastNS)
+		b.rxReplyDelayVariationEWMANS.Store(ret.ewmaNS)
+		b.rxReplyDelayVariationSamples.Store(ret.count)
+	}
 	rtt := recvNS - fr.sendTS
 	if rtt == 0 {
 		rtt = 1 // 同机回环/同纳秒收发：clamp 到 1ns，防止 decay 存 0 与"未测量"哨兵混淆
