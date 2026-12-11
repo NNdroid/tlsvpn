@@ -60,7 +60,6 @@ func parseControlKind(payload []byte) (byte, error) {
 	}
 	switch payload[0] {
 	case controlKindFECParity, controlKindFECMode, controlKindActivePaths,
-		controlKindClockProbe, controlKindClockReply,
 		controlKindMeasurementProbe, controlKindMeasurementReply:
 		return payload[0], nil
 	default:
