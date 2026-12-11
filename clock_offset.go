@@ -145,7 +145,7 @@ type offsetSample struct {
 // （其余寿命由 ref 切换时的整体重置兜底）。
 const clockOffsetSampleMaxAge = 120 * time.Second
 
-// clockOffsetEstimator 维护样本缓冲，线性最小化估计 θ（ns，A 相对 B）+ 不确定度 U（µs）。
+// clockOffsetEstimator 维护样本缓冲，估计复合统计量 θ+(F-R)/2（ns）及其离散度（µs）；不是时钟校准器。
 //
 // θ 不可信（样本不足或 U 超阈）时 thetaNS 返回 ok=false，调用方回退现有锚定法。
 //
@@ -198,7 +198,7 @@ func (e *clockOffsetEstimator) count() int {
 	return len(e.samples)
 }
 
-// thetaNS 返回估计的时钟偏移（ns，A 相对 B）；不可信时返回 0 且 ok=false。
+// thetaNS 返回内部复合统计量；不得将其解释为真实时钟偏移。
 // 读原子发布值，供快照 goroutine 安全调用。
 func (e *clockOffsetEstimator) thetaNS() (int64, bool) {
 	if !e.pubConverged.Load() {
@@ -212,7 +212,7 @@ func (e *clockOffsetEstimator) uncertaintyUS() uint64 {
 	return e.pubUncUS.Load()
 }
 
-// solve 重算 θ 与不确定度 U，并记录收敛态。调度 goroutine 独占。
+// solve 重算复合统计量与样本离散度。收敛只代表统计稳定，不代表时钟校准可信。
 func (e *clockOffsetEstimator) solve() {
 	e.dirty = false
 	e.converged = false
