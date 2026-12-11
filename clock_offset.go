@@ -404,17 +404,12 @@ func (s *clockOffsetScheduler) start() { goSafe(s.run) }
 // stop 终止调度 goroutine。
 func (s *clockOffsetScheduler) stop() { s.cancel() }
 
-// thetaNS 供快照读取当前估计：θ(ns)、不确定度 U(µs)、是否可信。
-// 不可信（样本不足/U 超阈）返回 0,0,false。读原子发布值，无锁。
+// thetaNS is retained for API compatibility, but intentionally reports unavailable.
+// The four-timestamp estimator observes clock offset PLUS path asymmetry; MAD
+// measures dispersion and cannot bound that systematic ambiguity. Do not expose
+// its composite value as a calibrated clock offset or absolute one-way delay.
 func (s *clockOffsetScheduler) thetaNS() (thetaNS int64, uncUS uint64, ok bool) {
-	if s == nil {
-		return 0, 0, false
-	}
-	th, ok := s.est.thetaNS()
-	if !ok {
-		return 0, 0, false
-	}
-	return th, s.est.uncertaintyUS(), true
+	return 0, 0, false
 }
 
 // onFrame 读循环回调（在物理连接读 goroutine 内调用，必须非阻塞）。
