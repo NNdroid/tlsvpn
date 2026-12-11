@@ -201,7 +201,7 @@ func buildGoldenVectors() *GoldenVectors {
 	gv.ControlFrames = append(gv.ControlFrames, ControlFrameVec{
 		Name: "measurement_probe", PayloadHex: hex.EncodeToString(measurementProbeWire[10:]),
 	})
-	measurementReply := appendMeasurementReplyFrame(nil, 0x01020304, 0x05060708, 0x1112131415161718)
+	measurementReply := appendMeasurementReplyFrame(nil, 0x01020304, 0x05060708, 0x1112131415161718, 0x191a1b1c1d1e1f20)
 	measurementReplyWire := append(make([]byte, 10), measurementReply...)
 	patchMeasurementReplyTS(measurementReplyWire, 0x2122232425262728)
 	gv.ControlFrames = append(gv.ControlFrames, ControlFrameVec{
