@@ -93,8 +93,8 @@ func TestClockOffsetPatchSendTS(t *testing.T) {
 	}
 }
 
-// TestClockOffsetEstimatorConverges 验证线性最小化估计器收敛到真实 θ。
-func TestClockOffsetEstimatorConverges(t *testing.T) {
+// TestClockOffsetEstimatorStabilizesCompositeObservation 验证复合统计量在稳定路径条件下可收敛。
+func TestClockOffsetEstimatorStabilizesCompositeObservation(t *testing.T) {
 	e := newClockOffsetEstimator()
 	const (
 		trueThetaNS = int64(50_000_000)  // 50ms 偏移
@@ -114,11 +114,11 @@ func TestClockOffsetEstimatorConverges(t *testing.T) {
 	e.refresh()
 	got, ok := e.thetaNS()
 	if !ok {
-		t.Fatal("estimator not converged with 12 samples")
+		t.Fatal("composite estimator did not stabilize with 12 samples")
 	}
 	// (fwd-ret)/2 = 5ms = 5,000,000 ns。容差 ±1ms 覆盖 MAD 噪声。
 	if got < 4_000_000 || got > 6_000_000 {
-		t.Fatalf("theta = %d ns, want ~5,000,000", got)
+		t.Fatalf("composite observation = %d ns, want ~5,000,000", got)
 	}
 	if unc := e.uncertaintyUS(); unc > 2000 {
 		t.Fatalf("uncertainty = %d us, exceeds max", unc)
