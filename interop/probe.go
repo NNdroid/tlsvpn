@@ -365,8 +365,8 @@ func main() {
 	if !resp.Success {
 		fatalf("handshake rejected: %s", resp.Message)
 	}
-	if resp.ProtocolVersion != 6 || resp.SessionEpoch == 0 {
-		fatalf("server lacks protocol-v6 authenticated key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
+	if resp.ProtocolVersion != 7 || resp.SessionEpoch == 0 {
+		fatalf("server lacks protocol-v7 directional measurement protocol: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
 	}
 	responseState := conn.ConnectionState()
 	serverExporter, exportErr := (&responseState).ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)
