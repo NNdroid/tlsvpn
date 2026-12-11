@@ -249,8 +249,10 @@ An empty `seq=0` payload is KEEPALIVE and has no `control_kind` byte.
 Protocol v7 uses one paired probe format in the RTT scheduler. Each endpoint stamps events in its own
 monotonic clock domain. The timestamps are never subtracted across hosts; paired
 interval deltas independently measure forward and reverse delay variation. The
-runtime tracker now maintains directional sequence/loss and per-path variation
-state; publication to the WebUI/API is the next stage.
+runtime tracker maintains directional sequence/loss and per-path variation state.
+The per-connection API snapshot exposes signed TX variation, two RX measurement
+legs, and session-global sequence counters; WebUI presentation and routing policy
+integration remain subsequent stages.
 
 Both frame payloads are exactly 38 bytes:
 
