@@ -14,7 +14,7 @@ The application protocol version is exactly:
 protocol_version = 7
 ```
 
-A peer advertising any other version MUST be rejected. There is no v5 fallback, downgrade path, legacy magic dispatch, or alternate interpretation of v6 bytes.
+A peer advertising any other version MUST be rejected. There is no v6 fallback, downgrade path, legacy magic dispatch, or alternate interpretation of v7 bytes.
 
 The implementation currently advertises ALPN `h2`; TLS is still used as a byte-stream transport, not as HTTP/2 framing.
 
@@ -223,7 +223,7 @@ The receiver maintains a global reorder buffer keyed by this sequence. A physica
 
 For every non-empty post-handshake frame with `seq=0`, payload byte 0 is `control_kind`.
 
-Current v3 kinds:
+Current typed control kinds:
 
 ```text
 0x01  FEC_PARITY
