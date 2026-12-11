@@ -247,9 +247,9 @@ Protocol v7 uses one paired probe format in the RTT scheduler. Each endpoint sta
 monotonic clock domain. The timestamps are never subtracted across hosts; paired
 interval deltas independently measure forward and reverse delay variation. The
 runtime tracker maintains directional sequence/loss and per-path variation state.
-The per-connection API snapshot exposes signed TX variation, two RX measurement
-legs, and session-global sequence counters; WebUI presentation and routing policy
-integration remain subsequent stages.
+The per-connection API snapshot and WebUI expose signed TX variation, two RX
+measurement legs, session-global sequence/loss counters, and explicit absolute-OWD
+calibration status. Routing policy integration remains a later shadow-mode stage.
 
 Both frame payloads are exactly 38 bytes:
 
