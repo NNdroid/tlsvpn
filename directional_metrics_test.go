@@ -107,3 +107,35 @@ func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 		t.Fatalf("count after epoch reset=%d", tr.count)
 	}
 }
+
+func TestSchedulerSnapshotPublishesDirectionalTelemetry(t *testing.T) {
+	b := &Backend{}
+	b.txDelayVariationNS.Store(-12_000_000)
+	b.txDelayVariationEWMANS.Store(-6_000_000)
+	b.txDelayVariationSamples.Store(8)
+	b.rxProbeDelayVariationNS.Store(3_000_000)
+	b.rxProbeDelayVariationSamples.Store(7)
+	b.rxReplyDelayVariationNS.Store(-2_000_000)
+	b.rxReplyDelayVariationSamples.Store(6)
+	b.peerProbeLossPPM.Store(25_000)
+	b.peerProbeReceived.Store(39)
+	b.peerProbeLost.Store(1)
+
+	snapshot := schedulerSnapshot(b)
+	if snapshot.TxDelayVariationNS != -12_000_000 ||
+		snapshot.TxDelayVariationEWMANS != -6_000_000 ||
+		snapshot.TxDelayVariationSamples != 8 {
+		t.Fatalf("TX variation snapshot mismatch: %+v", snapshot)
+	}
+	if snapshot.RxProbeDelayVariationNS != 3_000_000 ||
+		snapshot.RxProbeDelayVariationSamples != 7 ||
+		snapshot.RxReplyDelayVariationNS != -2_000_000 ||
+		snapshot.RxReplyDelayVariationSamples != 6 {
+		t.Fatalf("RX variation snapshot mismatch: %+v", snapshot)
+	}
+	if snapshot.PeerProbeLossPPM != 25_000 ||
+		snapshot.PeerProbeReceived != 39 ||
+		snapshot.PeerProbeLost != 1 {
+		t.Fatalf("sequence snapshot mismatch: %+v", snapshot)
+	}
+}
