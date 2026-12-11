@@ -2709,7 +2709,7 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 		BrutalConns:     lv.connsCount,
 		BrutalConnIndex: connIndex,
 		RTTProbe:        true, // 声明支持跨路径 RTT 探针；服务端同意后才启用
-		ClockOffset:     true, // 声明支持双向时钟偏移探针；服务端同意后才启用
+		ClockOffset:     false, // v7 不再发送路径对称性假设的四时间戳时钟探针
 		Encrypt:         lv.encrypt,
 		EncAlgo: func() int {
 			if lv.encrypt {
