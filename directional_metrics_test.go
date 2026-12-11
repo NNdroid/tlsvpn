@@ -124,6 +124,9 @@ func TestSchedulerSnapshotPublishesDirectionalTelemetry(t *testing.T) {
 	b.peerProbeLost.Store(1)
 
 	snapshot := schedulerSnapshot(b)
+	if snapshot.AbsoluteOneWayDelayAvailable || snapshot.ClockCalibrationState != "unavailable" {
+		t.Fatalf("uncalibrated absolute OWD must be explicitly unavailable: %+v", snapshot)
+	}
 	if snapshot.TxDelayVariationNS != -12_000_000 ||
 		snapshot.TxDelayVariationEWMANS != -6_000_000 ||
 		snapshot.TxDelayVariationSamples != 8 {
