@@ -9,7 +9,7 @@ func TestMeasurementProbeWireGoldenVectors(t *testing.T) {
 	probe := appendMeasurementProbeFrame(nil, 0x01020304, 0x05060708, 3)
 	wireProbe := append(make([]byte, 10), probe...)
 	patchMeasurementSendTS(wireProbe, 0x1112131415161718)
-	wantProbe := "080001020304050607080000000311121314151617180000000000000000"
+	wantProbe := "0800010203040506070800000003111213141516171800000000000000000000000000000000"
 	if got := hex.EncodeToString(wireProbe[10:]); got != wantProbe {
 		t.Fatalf("probe wire = %s, want %s", got, wantProbe)
 	}
@@ -19,17 +19,17 @@ func TestMeasurementProbeWireGoldenVectors(t *testing.T) {
 		t.Fatalf("probe parse = %+v, %v", fr, err)
 	}
 
-	reply := appendMeasurementReplyFrame(nil, 0x01020304, 0x05060708, 0x1112131415161718)
+	reply := appendMeasurementReplyFrame(nil, 0x01020304, 0x05060708, 0x1112131415161718, 0x191a1b1c1d1e1f20)
 	wireReply := append(make([]byte, 10), reply...)
 	patchMeasurementReplyTS(wireReply, 0x2122232425262728)
-	wantReply := "090001020304050607080000000011121314151617182122232425262728"
+	wantReply := "09000102030405060708000000001112131415161718191a1b1c1d1e1f202122232425262728"
 	if got := hex.EncodeToString(wireReply[10:]); got != wantReply {
 		t.Fatalf("reply wire = %s, want %s", got, wantReply)
 	}
 	fr, err = parseMeasurementProbeFrame(wireReply[10:])
 	if err != nil || fr.kind != controlKindMeasurementReply || fr.epoch != 0x01020304 ||
 		fr.sequence != 0x05060708 || fr.sendNS != 0x1112131415161718 ||
-		fr.replySendNS != 0x2122232425262728 {
+		fr.peerRecvNS != 0x191a1b1c1d1e1f20 || fr.peerSendNS != 0x2122232425262728 {
 		t.Fatalf("reply parse = %+v, %v", fr, err)
 	}
 }
