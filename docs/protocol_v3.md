@@ -1,8 +1,8 @@
-# TLSVPN Protocol v6
+# TLSVPN Protocol v7
 
 Status: normative protocol specification for the current implementation.
 
-This document is the protocol source of truth. Code, tests and cross-language implementations MUST follow it. Protocol v6 adds mandatory TLS-exporter authentication of successful server handshake responses and intentionally does **not** preserve wire compatibility with v5.
+This document is the protocol source of truth. Code, tests and cross-language implementations MUST follow it. Protocol v7 adds directional measurement probe/reply frames and intentionally does **not** preserve wire compatibility with v6. It retains the v6 TLS-exporter authentication requirement.
 
 ## 1. Transport and connection model
 
@@ -11,7 +11,7 @@ TLSVPN runs over TCP protected by TLS. One logical VPN session may use multiple 
 The application protocol version is exactly:
 
 ```text
-protocol_version = 6
+protocol_version = 7
 ```
 
 A peer advertising any other version MUST be rejected. There is no v5 fallback, downgrade path, legacy magic dispatch, or alternate interpretation of v6 bytes.
@@ -77,7 +77,7 @@ The client sends a JSON object with these fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `protocol_version` | integer | MUST equal `6`. |
+| `protocol_version` | integer | MUST equal `7`. |
 | `client_instance` | string | Process-instance identity; a changed instance establishes a new session epoch. |
 | `conn_id` | string | Diagnostic UUID identifying one physical connection. |
 | `client_id` | string | Stable logical client UUID derived from authenticated identity inputs. |
@@ -99,7 +99,7 @@ The client sends a JSON object with these fields:
 | `session_token` | string | Random existing-session possession token, encoded as 64 hex characters. |
 | `peer_info` | object | Diagnostic peer metadata only. |
 
-The server MUST require exact v6 and exact configured inner-encryption compatibility. An invalid FEC request is rejected rather than silently clamped to another wire value.
+The server MUST require exact v7 and exact configured inner-encryption compatibility. An invalid FEC request is rejected rather than silently clamped to another wire value.
 
 ## 5. Handshake response
 
@@ -130,9 +130,9 @@ A successful response contains:
 | `tls` | object | Server-observed TLS diagnostics. |
 | `peer_info` | object | Authenticated peer diagnostics. |
 
-Fields using `omitempty` may be absent only when their semantic value is empty. Absence never enables a legacy interpretation. `protocol_version=6` is mandatory on every request and successful response.
+Fields using `omitempty` may be absent only when their semantic value is empty. Absence never enables a legacy interpretation. `protocol_version=7` is mandatory on every request and successful response.
 
-### 5.1 Server response authentication (protocol v6)
+### 5.1 Server response authentication (retained from protocol v6)
 
 Every successful `HandshakeResp` MUST contain `server_proof`, a 32-byte HMAC-SHA256 encoded as 64 lowercase hexadecimal characters. The client MUST verify this proof before trusting or applying **any** response field, including assigned addresses, gateways, FEC/encryption negotiation, session epoch, session token, TLS diagnostics, or peer metadata. Missing, malformed, or invalid proofs MUST fail the handshake; there is no compatibility fallback.
 
@@ -232,9 +232,63 @@ Current v3 kinds:
 0x04  RTT_REPLY
 ```
 
-No other kind is valid in protocol v6. Unknown kinds are protocol errors.
+Protocol v7 adds measurement kinds `0x08` and `0x09`; the v6-era probe kinds are transitional and will be removed when runtime integration lands. Unknown kinds are protocol errors.
 
 An empty `seq=0` payload is KEEPALIVE and has no `control_kind` byte.
+
+
+
+## 8.1 Directional measurement probe/reply (protocol v7)
+
+Protocol v7 defines one paired probe format for both directions. It replaces the
+conceptual split between RTT sampling and an independently inferred clock offset.
+The current rollout adds the codec first; runtime scheduling and metric publication
+are completed in the next implementation stage.
+
+Both frame payloads are exactly 30 bytes:
+
+```text
+0       1       2             6             10            14
++-------+-------+-------------+-------------+-------------+
+| kind  | flags | epoch u32   | sequence u32| reply_on u32|
++-------+-------+-------------+-------------+-------------+
+| sender_monotonic_ns u64                                  |
++----------------------------------------------------------+
+| reply_sender_monotonic_ns u64                            |
++----------------------------------------------------------+
+```
+
+All integers are unsigned big-endian. `flags` MUST be zero. `epoch` and
+`sequence` MUST be nonzero. The sequence is monotonic within the originating
+session epoch; a new epoch resets it. The physical receive path is determined
+from the connection carrying the frame and is not trusted from a peer-supplied
+path index.
+
+- `0x08 MEASUREMENT_PROBE`: `reply_on` selects the physical return path;
+  `sender_monotonic_ns` is patched immediately before write;
+  `reply_sender_monotonic_ns` MUST be zero.
+- `0x09 MEASUREMENT_REPLY`: echoes `epoch`, `sequence`, and the original
+  `sender_monotonic_ns`; `reply_on` MUST be zero;
+  `reply_sender_monotonic_ns` is patched immediately before reply write.
+
+The two timestamps belong to different hosts' monotonic clock domains. They MUST
+NOT be directly subtracted. For each direction, delay variation is computed from
+successive samples as:
+
+```text
+(receiver_monotonic_delta) - (sender_monotonic_delta)
+```
+
+A fixed clock offset cancels. Clock-rate drift remains an error source and must
+be bounded or reported. Directional loss is computed from sequence gaps only
+after the common reorder/late-arrival deadline. Sequence tracking is global per
+direction and epoch; per-path delay-variation state is partitioned by the actual
+receiving path. Duplicates do not increase received count; late arrivals are
+reported separately.
+
+Absolute one-way delay is not defined by this frame. It remains unavailable
+unless the endpoints have independently calibrated clocks with a defensible
+synchronization error bound. RTT/2 MUST NOT be substituted.
 
 ## 9. FEC_PARITY (`control_kind = 0x01`)
 
