@@ -85,9 +85,8 @@ func parseMeasurementProbeFrame(payload []byte) (measurementProbeFrame, error) {
 }
 
 func isMeasurementProbeFrame(payload []byte) bool {
-	return len(payload) == measurementProbeWireLen &&
-		(payload[measurementOffKind] == controlKindMeasurementProbe ||
-			payload[measurementOffKind] == controlKindMeasurementReply)
+	_, err := parseMeasurementProbeFrame(payload)
+	return err == nil
 }
 
 func patchMeasurementSendTS(sendBuffer []byte, nowNS uint64) {
