@@ -67,14 +67,18 @@ type directionalSequenceSnapshot struct {
 	Pending    uint64
 }
 
+type directionalOverflowGap struct {
+	at    time.Time
+	count uint64
+}
+
 type directionalSequenceTracker struct {
-	epoch           uint32
-	highest         uint32
-	seen            map[uint32]struct{}
-	missing         map[uint32]time.Time
-	overflowMissing uint64
-	overflowAt      time.Time
-	stats           directionalSequenceSnapshot
+	epoch        uint32
+	highest      uint32
+	seen         map[uint32]struct{}
+	missing      map[uint32]time.Time
+	overflowGaps []directionalOverflowGap
+	stats        directionalSequenceSnapshot
 }
 
 func newDirectionalSequenceTracker() directionalSequenceTracker {
@@ -87,8 +91,7 @@ func newDirectionalSequenceTracker() directionalSequenceTracker {
 func (t *directionalSequenceTracker) reset(epoch uint32) {
 	t.epoch = epoch
 	t.highest = 0
-	t.overflowMissing = 0
-	t.overflowAt = time.Time{}
+	t.overflowGaps = nil
 	clear(t.seen)
 	clear(t.missing)
 	t.stats = directionalSequenceSnapshot{}
@@ -130,10 +133,9 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 
 	gap := sequence - t.highest - 1
 	if gap > directionalSequenceHistory {
-		if t.overflowMissing == 0 {
-			t.overflowAt = now
-		}
-		t.overflowMissing += uint64(gap - directionalSequenceHistory)
+		t.overflowGaps = append(t.overflowGaps, directionalOverflowGap{
+			at: now, count: uint64(gap - directionalSequenceHistory),
+		})
 		start := sequence - directionalSequenceHistory
 		for missing := start; missing < sequence; missing++ {
 			t.missing[missing] = now
@@ -150,10 +152,16 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 }
 
 func (t *directionalSequenceTracker) sweep(now time.Time) {
-	if t.overflowMissing > 0 && now.Sub(t.overflowAt) >= directionalReorderDeadline {
-		t.stats.Lost += t.overflowMissing
-		t.overflowMissing = 0
-		t.overflowAt = time.Time{}
+	if len(t.overflowGaps) > 0 {
+		remaining := t.overflowGaps[:0]
+		for _, gap := range t.overflowGaps {
+			if now.Sub(gap.at) >= directionalReorderDeadline {
+				t.stats.Lost += gap.count
+			} else {
+				remaining = append(remaining, gap)
+			}
+		}
+		t.overflowGaps = remaining
 	}
 	for sequence, missingAt := range t.missing {
 		if now.Sub(missingAt) >= directionalReorderDeadline {
@@ -173,7 +181,11 @@ func (t *directionalSequenceTracker) prune() {
 			}
 		}
 	}
-	t.stats.Pending = uint64(len(t.missing)) + t.overflowMissing
+	pending := uint64(len(t.missing))
+	for _, gap := range t.overflowGaps {
+		pending += gap.count
+	}
+	t.stats.Pending = pending
 }
 
 type directionalVariationSample struct {
