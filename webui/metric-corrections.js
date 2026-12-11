@@ -234,7 +234,11 @@
     const clock = s.absolute_one_way_delay_available ? ' · absolute OWD calibrated' : ' · ' + t('sched.owd_unavailable');
     const fmtDeltaNS = function (value) {
       const n = Number(value) || 0;
-      return (n > 0 ? '+' : '') + (n / 1e6).toFixed(2) + ' ms';
+      const sign = n > 0 ? '+' : '';
+      const abs = Math.abs(n);
+      if (abs >= 1e6) return sign + (n / 1e6).toFixed(2) + ' ms';
+      if (abs >= 1e3) return sign + (n / 1e3).toFixed(1) + ' µs';
+      return sign + n.toFixed(0) + ' ns';
     };
     const txDelta = num(s.tx_delay_variation_samples) > 0
       ? ' · ' + t('sched.delta_tx') + ' ' + fmtDeltaNS(s.tx_delay_variation_ewma_ns) + ' (n=' + num(s.tx_delay_variation_samples) + ')'
@@ -248,9 +252,9 @@
     const peerProbeTotal = num(s.peer_probe_received) + num(s.peer_probe_lost);
     const replyProbeTotal = num(s.reply_probe_received) + num(s.reply_probe_lost);
     const lossMeta = (peerProbeTotal > 0
-      ? ' · ' + t('sched.peer_loss') + ' ' + (num(s.peer_probe_loss_ppm) / 10000).toFixed(2) + '%'
+      ? ' · ' + t('sched.peer_loss') + ' ' + (num(s.peer_probe_loss_ppm) / 10000).toFixed(2) + '% (' + num(s.peer_probe_lost) + '/' + peerProbeTotal + ')'
       : '') + (replyProbeTotal > 0
-      ? ' · ' + t('sched.reply_loss') + ' ' + (num(s.reply_probe_loss_ppm) / 10000).toFixed(2) + '%'
+      ? ' · ' + t('sched.reply_loss') + ' ' + (num(s.reply_probe_loss_ppm) / 10000).toFixed(2) + '% (' + num(s.reply_probe_lost) + '/' + replyProbeTotal + ')'
       : '');
     const meta = t('sched.queue') + ' ' + fmtBytes(num(s.queued_bytes)) + ' · ' +
       t('sched.assign') + ' ' + alloc + ' (' + share + ') · ' +
