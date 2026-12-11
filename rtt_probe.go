@@ -479,10 +479,6 @@ func (s *rttProbeScheduler) sweepPending() {
 
 // respond 收到对端探针请求：按 reply_on 把回包注入目标连接。
 func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
-	b := s.resolveConn(int(fr.replyOn))
-	if b == nil || b.probeCh == nil {
-		return
-	}
 	recvNS := monotonicProbeNS(fr.recvAt)
 	s.inboundSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
 	s.inboundSeq.sweep(fr.recvAt)
@@ -492,6 +488,10 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 		s.inboundVariation[fr.srcConn] = tr
 	}
 	tr.observe(fr.epoch, fr.nonce, fr.sendTS, recvNS)
+	b := s.resolveConn(int(fr.replyOn))
+	if b == nil || b.probeCh == nil {
+		return
+	}
 	payload := appendMeasurementReplyFrame(nil, fr.epoch, fr.nonce, fr.sendTS, recvNS)
 	select {
 	case b.probeCh <- payload:
