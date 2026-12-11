@@ -331,7 +331,7 @@ func main() {
 		fatalf("export TLS keying material: %v", err)
 	}
 	req := handshakeReq{
-		ProtocolVersion: 6,
+		ProtocolVersion: 7,
 		ClientInstance:  hex.EncodeToString(instance[:]),
 		ClientID:        clientID(*mac, *psk),
 		PSK:             pskProofHex(*psk, exporter),
