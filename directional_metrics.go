@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"sort"
 )
 
@@ -13,7 +12,7 @@ func delayVariationNS(prevSend, currSend, prevRecv, currRecv uint64) (int64, boo
 	}
 	sendDelta := currSend - prevSend
 	recvDelta := currRecv - prevRecv
-	const maxInt64 = uint64(math.MaxInt64)
+	const maxInt64 = uint64(^uint64(0) >> 1)
 	if recvDelta >= sendDelta {
 		d := recvDelta - sendDelta
 		if d > maxInt64 {
@@ -31,7 +30,7 @@ func delayVariationNS(prevSend, currSend, prevRecv, currRecv uint64) (int64, boo
 // directionalLossRatio computes loss / (unique received + lost). Duplicates
 // are deliberately excluded by the caller. An empty window is unknown.
 func directionalLossRatio(uniqueReceived, lost uint64) (float64, bool) {
-	if uniqueReceived > math.MaxUint64-lost {
+	if uniqueReceived > ^uint64(0)-lost {
 		return 0, false
 	}
 	total := uniqueReceived + lost
