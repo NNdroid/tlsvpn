@@ -72,7 +72,6 @@ type directionalSequenceTracker struct {
 	highest uint32
 	seen map[uint32]struct{}
 	missing map[uint32]time.Time
-	finalized map[uint32]struct{}
 	stats directionalSequenceSnapshot
 }
 
@@ -80,7 +79,6 @@ func newDirectionalSequenceTracker() directionalSequenceTracker {
 	return directionalSequenceTracker{
 		seen: make(map[uint32]struct{}, directionalSequenceHistory),
 		missing: make(map[uint32]time.Time, 64),
-		finalized: make(map[uint32]struct{}, directionalSequenceHistory),
 	}
 }
 
@@ -88,7 +86,6 @@ func (t *directionalSequenceTracker) reset(epoch uint32) {
 	t.epoch, t.highest = epoch, 0
 	clear(t.seen)
 	clear(t.missing)
-	clear(t.finalized)
 	t.stats = directionalSequenceSnapshot{}
 }
 
@@ -113,26 +110,18 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 			t.stats.Reordered++
 		} else {
 			t.stats.Lost++
-			t.finalized[sequence] = struct{}{}
 			t.stats.Late++
 		}
 		t.prune()
 		return
 	}
 	if sequence <= t.highest {
-		if _, wasLost := t.finalized[sequence]; wasLost {
-			t.stats.Late++
-		} else {
-			t.stats.Late++
-		}
+		t.stats.Late++
 		return
 	}
 	gap := sequence - t.highest - 1
 	if gap > directionalSequenceHistory {
 		t.stats.Lost += uint64(gap - directionalSequenceHistory)
-		for s := t.highest + 1; s <= sequence-directionalSequenceHistory-1; s++ {
-			t.finalized[s] = struct{}{}
-		}
 		start := sequence - directionalSequenceHistory
 		for s := start; s < sequence; s++ {
 			t.missing[s] = now
@@ -152,7 +141,6 @@ func (t *directionalSequenceTracker) sweep(now time.Time) {
 	for sequence, missingAt := range t.missing {
 		if now.Sub(missingAt) >= directionalReorderDeadline {
 			delete(t.missing, sequence)
-			t.finalized[sequence] = struct{}{}
 			t.stats.Lost++
 		}
 	}
@@ -168,11 +156,6 @@ func (t *directionalSequenceTracker) prune() {
 	for seq := range t.seen {
 		if seq < floor {
 			delete(t.seen, seq)
-		}
-	}
-	for seq := range t.finalized {
-		if seq < floor {
-			delete(t.finalized, seq)
 		}
 	}
 	t.stats.Pending = uint64(len(t.missing))
