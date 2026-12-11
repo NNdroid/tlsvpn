@@ -17,7 +17,7 @@ func TestDelayVariationGoldenVectors(t *testing.T) {
 		{"decrease", 0, 1_000_000_000, 0, 992_000_000, -8_000_000, true},
 		{"non_monotonic_sender", 10, 9, 0, 1, 0, false},
 		{"non_monotonic_receiver", 0, 1, 10, 9, 0, false},
-		{"signed_overflow", 0, math.MaxUint64, 0, 1, 0, false},
+		{"signed_overflow", 0, ^uint64(0), 0, 1, 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
