@@ -26,12 +26,12 @@ jobs:
       - name: Protocol v6 source-of-truth gate
         run: |
           test -s docs/protocol_v3.md
-          grep -Fq 'protocol_version = 6' docs/protocol_v3.md
+          grep -Fq 'protocol_version = 7' docs/protocol_v3.md
           grep -Fq '0x01  FEC_PARITY' docs/protocol_v3.md
           grep -Fq '0x02  FEC_MODE' docs/protocol_v3.md
           grep -Fq 'Physical path failure and rejoin' docs/protocol_v3.md
           grep -Fq 'intentionally does **not** preserve wire compatibility with v5' docs/protocol_v3.md
-          python3 -c "import json; g=json.load(open('testdata/protocol_golden.json')); assert g['version']==6; c={x['name']:x['payload_hex'] for x in g['control_frames']}; assert c['fec_mode_suspend']=='02010000010203040506070800000009'; assert c['fec_parity_k2'].startswith('01'); assert 'peer_info' in g['handshake_req_keys']; assert 'peer_info' in g['handshake_resp_keys']; assert 'server_proof' in g['handshake_resp_keys']"
+          python3 -c "import json; g=json.load(open('testdata/protocol_golden.json')); assert g['version']==7; c={x['name']:x['payload_hex'] for x in g['control_frames']}; assert c['fec_mode_suspend']=='02010000010203040506070800000009'; assert c['measurement_probe']=='080001020304050607080000000311121314151617180000000000000000'; assert c['measurement_reply']=='090001020304050607080000000011121314151617182122232425262728'; assert c['fec_parity_k2'].startswith('01'); assert 'peer_info' in g['handshake_req_keys']; assert 'peer_info' in g['handshake_resp_keys']; assert 'server_proof' in g['handshake_resp_keys']"
 
       - name: Reject legacy protocol semantics
         run: |
