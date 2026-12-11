@@ -164,9 +164,10 @@ type rttProbeFrame struct {
 	epoch       uint32
 	nonce       uint32
 	replyOn     uint32
-	sendTS      uint64
-	replySendTS uint64
-	srcConn     int
+	sendTS     uint64
+	peerRecvNS uint64
+	peerSendNS uint64
+	srcConn    int
 	recvAt      time.Time
 }
 
@@ -210,6 +211,11 @@ type rttProbeScheduler struct {
 	lastBackend map[int]*Backend
 	nonce       uint32
 	epoch       uint32 // 本端发起探针流的 session epoch，隔离重连前的迟到回包
+	inboundSeq  directionalSequenceTracker
+	returnSeq   directionalSequenceTracker
+	inboundVariation map[int]*directionalVariationTracker
+	forwardVariation map[int]*directionalVariationTracker
+	reverseVariation map[int]*directionalVariationTracker
 	rotate      int // 生成集轮转游标
 	burst       int // 剩余收敛爆发轮数（kick/重拨时置满，每轮递减）
 	refConn     int
@@ -239,6 +245,11 @@ func newRttProbeScheduler(ctx context.Context, resolveConn func(int) *Backend, a
 		lastBackend:  make(map[int]*Backend, 8),
 		nonce:        0,
 		epoch:        uint32(mathrand.Uint64()),
+		inboundSeq:   newDirectionalSequenceTracker(),
+		returnSeq:    newDirectionalSequenceTracker(),
+		inboundVariation: make(map[int]*directionalVariationTracker),
+		forwardVariation: make(map[int]*directionalVariationTracker),
+		reverseVariation: make(map[int]*directionalVariationTracker),
 		replies:      make(chan rttProbeFrame, 64),
 		kickCh:       make(chan struct{}, 1),
 	}
@@ -276,7 +287,7 @@ func (s *rttProbeScheduler) onFrame(payload []byte, srcConn int) {
 	}
 	select {
 	case s.replies <- rttProbeFrame{kind: fr.kind, epoch: fr.epoch, nonce: fr.sequence, replyOn: fr.replyOn,
-		sendTS: fr.sendNS, replySendTS: fr.replySendNS, srcConn: srcConn, recvAt: time.Now()}:
+		sendTS: fr.sendNS, peerRecvNS: fr.peerRecvNS, peerSendNS: fr.peerSendNS, srcConn: srcConn, recvAt: time.Now()}:
 	default:
 		// 通道满则丢弃该帧；探针可容忍偶发丢失（下一轮补测）。
 	}
@@ -472,7 +483,16 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 	if b == nil || b.probeCh == nil {
 		return
 	}
-	payload := appendMeasurementReplyFrame(nil, fr.epoch, fr.nonce, fr.sendTS)
+	recvNS := monotonicProbeNS(fr.recvAt)
+	s.inboundSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
+	s.inboundSeq.sweep(fr.recvAt)
+	tr := s.inboundVariation[fr.srcConn]
+	if tr == nil {
+		tr = &directionalVariationTracker{}
+		s.inboundVariation[fr.srcConn] = tr
+	}
+	tr.observe(fr.epoch, fr.nonce, fr.sendTS, recvNS)
+	payload := appendMeasurementReplyFrame(nil, fr.epoch, fr.nonce, fr.sendTS, recvNS)
 	select {
 	case b.probeCh <- payload:
 	default:
@@ -492,9 +512,23 @@ func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 		b.probeTimeoutStreak.Store(0)
 	}
 	recvNS := monotonicProbeNS(fr.recvAt)
-	if fr.sendTS == 0 || fr.sendTS > recvNS || fr.replySendTS == 0 {
-		return // 无有效 send_ts 或时钟异常，丢弃
+	if fr.sendTS == 0 || fr.sendTS > recvNS || fr.peerRecvNS == 0 || fr.peerSendNS == 0 {
+		return // 无有效配对时间戳，丢弃
 	}
+	s.returnSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
+	s.returnSeq.sweep(fr.recvAt)
+	fwd := s.forwardVariation[p.srcConn]
+	if fwd == nil {
+		fwd = &directionalVariationTracker{}
+		s.forwardVariation[p.srcConn] = fwd
+	}
+	fwd.observe(fr.epoch, fr.nonce, fr.sendTS, fr.peerRecvNS)
+	ret := s.reverseVariation[p.replyOn]
+	if ret == nil {
+		ret = &directionalVariationTracker{}
+		s.reverseVariation[p.replyOn] = ret
+	}
+	ret.observe(fr.epoch, fr.nonce, fr.peerSendNS, recvNS)
 	rtt := recvNS - fr.sendTS
 	if rtt == 0 {
 		rtt = 1 // 同机回环/同纳秒收发：clamp 到 1ns，防止 decay 存 0 与"未测量"哨兵混淆
