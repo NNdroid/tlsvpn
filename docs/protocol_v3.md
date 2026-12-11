@@ -228,11 +228,17 @@ Current typed control kinds:
 ```text
 0x01  FEC_PARITY
 0x02  FEC_MODE
-0x03  RTT_PROBE
-0x04  RTT_REPLY
+0x05  CLOCK_PROBE (deprecated diagnostic; never a trusted calibration)
+0x06  CLOCK_REPLY (deprecated diagnostic; never a trusted calibration)
+0x07  ACTIVE_PATHS
+0x08  MEASUREMENT_PROBE
+0x09  MEASUREMENT_REPLY
 ```
 
-Protocol v7 adds measurement kinds `0x08` and `0x09`; the v6-era probe kinds are transitional and will be removed when runtime integration lands. Unknown kinds are protocol errors.
+The v6 RTT kinds `0x03` and `0x04` are invalid in protocol v7. The v7 RTT
+scheduler uses `0x08` and `0x09`. The old four-timestamp clock diagnostic
+kinds remain temporarily accepted for staged removal, but their output is
+never exposed as a calibrated clock offset. Unknown kinds are protocol errors.
 
 An empty `seq=0` payload is KEEPALIVE and has no `control_kind` byte.
 
@@ -240,9 +246,11 @@ An empty `seq=0` payload is KEEPALIVE and has no `control_kind` byte.
 
 ## 8.1 Directional measurement probe/reply (protocol v7)
 
-Protocol v7 uses one paired probe format. Each endpoint stamps events in its own
+Protocol v7 uses one paired probe format in the RTT scheduler. Each endpoint stamps events in its own
 monotonic clock domain. The timestamps are never subtracted across hosts; paired
-interval deltas independently measure forward and reverse delay variation.
+interval deltas independently measure forward and reverse delay variation. The
+runtime tracker now maintains directional sequence/loss and per-path variation
+state; publication to the WebUI/API is the next stage.
 
 Both frame payloads are exactly 38 bytes:
 
