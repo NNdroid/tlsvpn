@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "psk_hashes": [
     {
       "psk": "",
@@ -148,6 +148,14 @@
     {
       "name": "fec_parity_k2",
       "payload_hex": "01000000010200000002000000020206"
+    },
+    {
+      "name": "measurement_probe",
+      "payload_hex": "080001020304050607080000000311121314151617180000000000000000"
+    },
+    {
+      "name": "measurement_reply",
+      "payload_hex": "090001020304050607080000000011121314151617182122232425262728"
     }
   ],
   "tls_fingerprint_vectors": [
