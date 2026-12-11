@@ -61,8 +61,9 @@ func TestDirectionalSequenceTrackerReorderDuplicateAndLate(t *testing.T) {
 	}
 
 	tr.observe(7, 4, now.Add(3*time.Second))
-	if tr.stats.Late != 1 || tr.stats.Lost != 1 {
-		t.Fatalf("late packet rewrote loss: %+v", tr.stats)
+	tr.observe(7, 4, now.Add(3100*time.Millisecond))
+	if tr.stats.Late != 1 || tr.stats.Lost != 1 || tr.stats.Duplicates != 2 {
+		t.Fatalf("late packet/duplicate accounting mismatch: %+v", tr.stats)
 	}
 	if ratio, ok := directionalLossRatio(tr.stats.Received, tr.stats.Lost); !ok || ratio <= 0 {
 		t.Fatalf("loss ratio=(%v,%v)", ratio, ok)
