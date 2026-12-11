@@ -39,6 +39,11 @@ func TestProtocolV3VersionAndControlKinds(t *testing.T) {
 			t.Fatalf("kind=0x%02x got=0x%02x err=%v", kind, got, err)
 		}
 	}
+	for _, retired := range []byte{controlKindRttProbe, controlKindRttReply, controlKindClockProbe, controlKindClockReply} {
+		if _, err := parseControlKind([]byte{retired}); err == nil {
+			t.Fatalf("retired v6 control kind 0x%02x was accepted in v7", retired)
+		}
+	}
 	if _, err := parseControlKind([]byte{0x7f}); err == nil {
 		t.Fatal("unknown v3 control kind was accepted")
 	}
