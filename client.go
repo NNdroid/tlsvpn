@@ -3124,8 +3124,13 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 			sendBuffer, _ = appendPaddedFrame(sendBuffer, VPNFrame{Seq: 0, Data: probe}, nil, padRecordLimit)
 			// 两种探针的 send_ts 都在偏移 20（帧头 10 + 载荷偏移 10），
 			// 故共用同一 patch 路径；写两次无副作用。
-			if len(probe) > 0 && (probe[0] == controlKindRttProbe || probe[0] == controlKindClockProbe) {
-				patchRttProbeSendTS(sendBuffer, time.Now())
+			if len(probe) > 0 {
+				switch probe[0] {
+				case controlKindRttProbe:
+					patchRttProbeSendTS(sendBuffer, time.Now())
+				case controlKindClockProbe:
+					patchClockOffsetSendTS(sendBuffer, time.Now())
+				}
 			}
 			refreshWriteDeadline()
 			nw, err := tlsConn.Write(sendBuffer)
