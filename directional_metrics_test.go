@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
+	"os"
 	"testing"
 	"time"
 )
@@ -137,5 +139,60 @@ func TestSchedulerSnapshotPublishesDirectionalTelemetry(t *testing.T) {
 		snapshot.PeerProbeReceived != 39 ||
 		snapshot.PeerProbeLost != 1 {
 		t.Fatalf("sequence snapshot mismatch: %+v", snapshot)
+	}
+}
+
+func TestSharedOneWayMeasurementGoldenVectors(t *testing.T) {
+	type vector struct {
+		Name                 string   `json:"name"`
+		T2MinusT1NS          uint64   `json:"t2_minus_t1_ns"`
+		T4MinusT3NS          uint64   `json:"t4_minus_t3_ns"`
+		ComputedThetaLikeNS  int64    `json:"computed_theta_like_ns"`
+		SendDeltaNS          uint64   `json:"send_delta_ns"`
+		ReceiveDeltaNS       uint64   `json:"receive_delta_ns"`
+		DelayVariationNS     int64    `json:"delay_variation_ns"`
+		UniqueReceived       uint64   `json:"unique_received"`
+		Lost                 uint64   `json:"lost_after_reorder_deadline"`
+		LossRatio            float64  `json:"loss_ratio"`
+		SortedSamples        []uint64 `json:"sorted_samples"`
+		P95                  uint64   `json:"p95"`
+	}
+	var fixture struct {
+		Vectors []vector `json:"vectors"`
+	}
+	data, err := os.ReadFile("testdata/one_way_delay_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range fixture.Vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			switch v.Name {
+			case "four_timestamp_asymmetry_is_not_clock_offset":
+				got := (int64(v.T2MinusT1NS) - int64(v.T4MinusT3NS)) / 2
+				if got != v.ComputedThetaLikeNS {
+					t.Fatalf("composite statistic=%d want=%d", got, v.ComputedThetaLikeNS)
+				}
+			case "constant_offset_cancels_in_delay_variation", "delay_improvement":
+				got, ok := delayVariationNS(0, v.SendDeltaNS, 0, v.ReceiveDeltaNS)
+				if !ok || got != v.DelayVariationNS {
+					t.Fatalf("variation=(%d,%v), want=%d", got, ok, v.DelayVariationNS)
+				}
+			case "directional_loss", "duplicates_do_not_inflate_received":
+				got, ok := directionalLossRatio(v.UniqueReceived, v.Lost)
+				if !ok || math.Abs(got-v.LossRatio) > 1e-12 {
+					t.Fatalf("loss=(%v,%v), want=%v", got, ok, v.LossRatio)
+				}
+			case "nearest_rank_p95":
+				got, ok := nearestRankPercentile(v.SortedSamples, 95)
+				if !ok || got != v.P95 {
+					t.Fatalf("P95=(%d,%v), want=%d", got, ok, v.P95)
+				}
+			default:
+				t.Fatalf("unhandled shared vector %q", v.Name)
+			}
+		})
 	}
 }
