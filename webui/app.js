@@ -1875,14 +1875,14 @@ function schedulerTip(r){
   // 黑洞钝感，选路已按 streak 抬升其排名键（体现在 rank_key_us 抬升）。
   if(Number(s.probe_timeout_streak)>0)parts.push(t('sched.probe_to')+' ×'+Number(s.probe_timeout_streak));
   const fmtDeltaNS=function(v){const n=Number(v)||0;return (n>0?'+':'')+(n/1e6).toFixed(2)+' ms';};
-  if(s.absolute_one_way_delay_available===false)parts.push('absolute OWD unavailable (clock calibration required)');
-  if(Number(s.tx_delay_variation_samples)>0)parts.push('ΔTX '+fmtDeltaNS(s.tx_delay_variation_ewma_ns)+' n='+Number(s.tx_delay_variation_samples));
-  if(Number(s.rx_probe_delay_variation_samples)>0)parts.push('ΔRX-probe '+fmtDeltaNS(s.rx_probe_delay_variation_ewma_ns)+' n='+Number(s.rx_probe_delay_variation_samples));
-  if(Number(s.rx_reply_delay_variation_samples)>0)parts.push('ΔRX-reply '+fmtDeltaNS(s.rx_reply_delay_variation_ewma_ns)+' n='+Number(s.rx_reply_delay_variation_samples));
+  if(s.absolute_one_way_delay_available===false)parts.push(t('sched.owd_unavailable'));
+  if(Number(s.tx_delay_variation_samples)>0)parts.push(t('sched.delta_tx')+' '+fmtDeltaNS(s.tx_delay_variation_ewma_ns)+' n='+Number(s.tx_delay_variation_samples));
+  if(Number(s.rx_probe_delay_variation_samples)>0)parts.push(t('sched.delta_rx_probe')+' '+fmtDeltaNS(s.rx_probe_delay_variation_ewma_ns)+' n='+Number(s.rx_probe_delay_variation_samples));
+  if(Number(s.rx_reply_delay_variation_samples)>0)parts.push(t('sched.delta_rx_reply')+' '+fmtDeltaNS(s.rx_reply_delay_variation_ewma_ns)+' n='+Number(s.rx_reply_delay_variation_samples));
   const peerProbeTotal=Number(s.peer_probe_received||0)+Number(s.peer_probe_lost||0);
   const replyProbeTotal=Number(s.reply_probe_received||0)+Number(s.reply_probe_lost||0);
-  if(peerProbeTotal>0)parts.push('peer-probe loss '+(Number(s.peer_probe_loss_ppm||0)/10000).toFixed(2)+'%');
-  if(replyProbeTotal>0)parts.push('reply-probe loss '+(Number(s.reply_probe_loss_ppm||0)/10000).toFixed(2)+'%');
+  if(peerProbeTotal>0)parts.push(t('sched.peer_loss')+' '+(Number(s.peer_probe_loss_ppm||0)/10000).toFixed(2)+'%');
+  if(replyProbeTotal>0)parts.push(t('sched.reply_loss')+' '+(Number(s.reply_probe_loss_ppm||0)/10000).toFixed(2)+'%');
   if(Number(s.group_fwd_floor_us)>0){
     // 双向吞吐区间（rtt_mode）补显回程拥塞窗：去程地板之后的"回程排队上限"。
     const retPart=(s.rtt_mode&&Number(s.group_ret_window_us)>0)?(' / '+t('sched.env_ret')+' ≤'+fmtMsUsUS(s.group_ret_window_us)):'';
