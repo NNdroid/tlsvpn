@@ -22,6 +22,26 @@ const (
 	measurementOffPeerSendNS = 30
 )
 
+// nextMeasurementIdentity advances the per-session 32-bit sequence. On wrap,
+// rotate the epoch so trackers never mistake sequence 1 for an old late packet.
+func nextMeasurementIdentity(epoch, sequence uint32) (uint32, uint32, bool) {
+	if epoch == 0 {
+		epoch = 1
+	}
+	if sequence == ^uint32(0) {
+		epoch++
+		if epoch == 0 {
+			epoch = 1
+		}
+		return epoch, 1, true
+	}
+	sequence++
+	if sequence == 0 {
+		sequence = 1
+	}
+	return epoch, sequence, false
+}
+
 var errMeasurementProbeMalformed = errors.New("malformed directional measurement frame")
 
 type measurementProbeFrame struct {
