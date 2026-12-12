@@ -48,3 +48,14 @@ func TestMeasurementProbeRejectsMalformedFrames(t *testing.T) {
 		t.Fatal("zero epoch accepted")
 	}
 }
+
+func TestMeasurementIdentityRotatesEpochAtSequenceWrap(t *testing.T) {
+	epoch, sequence, rolled := nextMeasurementIdentity(7, ^uint32(0))
+	if epoch != 8 || sequence != 1 || !rolled {
+		t.Fatalf("wrap identity = (%d,%d,%v), want (8,1,true)", epoch, sequence, rolled)
+	}
+	epoch, sequence, rolled = nextMeasurementIdentity(0, 0)
+	if epoch != 1 || sequence != 1 || rolled {
+		t.Fatalf("initial identity = (%d,%d,%v), want (1,1,false)", epoch, sequence, rolled)
+	}
+}
