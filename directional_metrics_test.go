@@ -129,6 +129,22 @@ func TestOversizedGapLateArrivalDoesNotRemainLost(t *testing.T) {
 	}
 }
 
+func TestExpiredOversizedGapLateArrivalIsNotDoubleCounted(t *testing.T) {
+	tr := newDirectionalSequenceTracker()
+	now := time.Now()
+	tr.observe(4, 1, now)
+	tr.observe(4, 5000, now)
+
+	tr.observe(4, 2, now.Add(3*time.Second))
+	if tr.stats.Lost != 1 || tr.stats.Late != 1 || tr.stats.Pending != 4997 {
+		t.Fatalf("expired overflow arrival accounting mismatch: %+v", tr.stats)
+	}
+	tr.sweep(now.Add(4 * time.Second))
+	if tr.stats.Lost != 4998 || tr.stats.Pending != 0 {
+		t.Fatalf("expired overflow arrival was double-counted: %+v", tr.stats)
+	}
+}
+
 func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 	var tr directionalVariationTracker
 
