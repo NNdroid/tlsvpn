@@ -267,9 +267,13 @@ Both frame payloads are exactly 38 bytes:
 ```
 
 All integers are unsigned big-endian. `flags` MUST be zero. `epoch` and
-`sequence` MUST be nonzero. Sequence is monotonic within the originating
-session epoch; a new epoch resets it. The physical receive path is determined
-from the connection carrying the frame, never from a peer-supplied path index.
+`sequence` MUST be nonzero. Sequence is a uint32 monotonic within the
+originating measurement epoch. Before sequence exhaustion, the sender rotates
+to a new nonzero epoch and restarts at sequence 1; pending probes from the old
+epoch are discarded. Receivers reset that direction's sequence and variation
+trackers when the new epoch is first observed. Sequence values are never reused
+inside one epoch. The physical receive path is determined from the connection
+carrying the frame, never from a peer-supplied path index.
 
 - `0x08 MEASUREMENT_PROBE`: `reply_on` selects the physical return path;
   `sender_monotonic_ns` is patched immediately before write; both peer
