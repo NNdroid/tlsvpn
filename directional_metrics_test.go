@@ -109,6 +109,26 @@ func TestOversizedGapsKeepIndependentDeadlines(t *testing.T) {
 	}
 }
 
+func TestOversizedGapLateArrivalDoesNotRemainLost(t *testing.T) {
+	tr := newDirectionalSequenceTracker()
+	now := time.Now()
+	tr.observe(3, 1, now)
+	tr.observe(3, 5000, now)
+
+	tr.observe(3, 2, now.Add(100*time.Millisecond))
+	if tr.stats.Received != 2 || tr.stats.Reordered != 1 || tr.stats.Pending != 4997 || tr.stats.Lost != 0 {
+		t.Fatalf("overflow-gap reorder accounting mismatch: %+v", tr.stats)
+	}
+	tr.observe(3, 2, now.Add(110*time.Millisecond))
+	if tr.stats.Duplicates != 1 {
+		t.Fatalf("repeated overflow-gap arrival should be duplicate: %+v", tr.stats)
+	}
+	tr.sweep(now.Add(3 * time.Second))
+	if tr.stats.Lost != 4997 || tr.stats.Pending != 0 {
+		t.Fatalf("reordered packet must not be counted lost: %+v", tr.stats)
+	}
+}
+
 func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 	var tr directionalVariationTracker
 
