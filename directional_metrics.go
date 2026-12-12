@@ -68,8 +68,9 @@ type directionalSequenceSnapshot struct {
 }
 
 type directionalOverflowGap struct {
+	from  uint32
+	until uint32
 	at    time.Time
-	count uint64
 }
 
 type directionalSequenceTracker struct {
@@ -124,6 +125,28 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 		t.prune()
 		return
 	}
+	for i, gap := range t.overflowGaps {
+		if sequence < gap.from || sequence > gap.until {
+			continue
+		}
+		t.overflowGaps = append(t.overflowGaps[:i], t.overflowGaps[i+1:]...)
+		if gap.from < sequence {
+			t.overflowGaps = append(t.overflowGaps, directionalOverflowGap{from: gap.from, until: sequence - 1, at: gap.at})
+		}
+		if sequence < gap.until {
+			t.overflowGaps = append(t.overflowGaps, directionalOverflowGap{from: sequence + 1, until: gap.until, at: gap.at})
+		}
+		if now.Sub(gap.at) <= directionalReorderDeadline {
+			t.stats.Received++
+			t.stats.Reordered++
+		} else {
+			t.stats.Lost++
+			t.stats.Late++
+		}
+		t.prune()
+		t.seen[sequence] = struct{}{}
+		return
+	}
 	if sequence <= t.highest {
 		t.stats.Late++
 		t.seen[sequence] = struct{}{}
@@ -133,8 +156,9 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 
 	gap := sequence - t.highest - 1
 	if gap > directionalSequenceHistory {
+		overflowEnd := sequence - directionalSequenceHistory - 1
 		t.overflowGaps = append(t.overflowGaps, directionalOverflowGap{
-			at: now, count: uint64(gap - directionalSequenceHistory),
+			from: t.highest + 1, until: overflowEnd, at: now,
 		})
 		start := sequence - directionalSequenceHistory
 		for missing := start; missing < sequence; missing++ {
@@ -156,7 +180,7 @@ func (t *directionalSequenceTracker) sweep(now time.Time) {
 		remaining := t.overflowGaps[:0]
 		for _, gap := range t.overflowGaps {
 			if now.Sub(gap.at) >= directionalReorderDeadline {
-				t.stats.Lost += gap.count
+				t.stats.Lost += uint64(gap.until) - uint64(gap.from) + 1
 			} else {
 				remaining = append(remaining, gap)
 			}
@@ -183,7 +207,7 @@ func (t *directionalSequenceTracker) prune() {
 	}
 	pending := uint64(len(t.missing))
 	for _, gap := range t.overflowGaps {
-		pending += gap.count
+		pending += uint64(gap.until) - uint64(gap.from) + 1
 	}
 	t.stats.Pending = pending
 }
