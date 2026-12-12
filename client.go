@@ -76,6 +76,34 @@ type Backend struct {
 	// 地板，δ 抬升非负）——仅供面板/快照显示。0=未收敛。由 rttProbeScheduler 发布。
 	fwdOneWayUS atomic.Uint64
 	retOneWayUS atomic.Uint64
+
+	// Protocol-v7 directional variation, separated by the actual measurement leg.
+	txDelayVariationNS        atomic.Int64
+	txDelayVariationEWMANS    atomic.Int64
+	txDelayVariationSamples   atomic.Uint64
+	rxProbeDelayVariationNS   atomic.Int64
+	rxProbeDelayVariationEWMANS atomic.Int64
+	rxProbeDelayVariationSamples atomic.Uint64
+	rxReplyDelayVariationNS  atomic.Int64
+	rxReplyDelayVariationEWMANS atomic.Int64
+	rxReplyDelayVariationSamples atomic.Uint64
+
+	// Session-global receive-side sequence accounting is copied to each connection
+	// snapshot so clients can see the aggregate stream without per-path false loss.
+	peerProbeLossPPM       atomic.Uint64
+	peerProbeReceived      atomic.Uint64
+	peerProbeLost          atomic.Uint64
+	peerProbeDuplicates    atomic.Uint64
+	peerProbeReordered     atomic.Uint64
+	peerProbeLate          atomic.Uint64
+	peerProbePending       atomic.Uint64
+	replyProbeLossPPM      atomic.Uint64
+	replyProbeReceived     atomic.Uint64
+	replyProbeLost         atomic.Uint64
+	replyProbeDuplicates   atomic.Uint64
+	replyProbeReordered    atomic.Uint64
+	replyProbeLate         atomic.Uint64
+	replyProbePending      atomic.Uint64
 	// fwdRankUS / retRankUS 选路专用：有效去程/回程值（max(decayed-min 地板,
 	// recent-typical − 抖动容差)，见 recomputeAll）按 raw+oneWayRankZeroUS
 	// 编码（恒 >0，故 0=未收敛）。有效值让"同连接内持续劣化"的路径 ~5s 内从
@@ -2681,7 +2709,7 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 		BrutalConns:     lv.connsCount,
 		BrutalConnIndex: connIndex,
 		RTTProbe:        true, // 声明支持跨路径 RTT 探针；服务端同意后才启用
-		ClockOffset:     true, // 声明支持双向时钟偏移探针；服务端同意后才启用
+		ClockOffset:     false, // v7 不再发送路径对称性假设的四时间戳时钟探针
 		Encrypt:         lv.encrypt,
 		EncAlgo: func() int {
 			if lv.encrypt {
@@ -3124,8 +3152,15 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 			sendBuffer, _ = appendPaddedFrame(sendBuffer, VPNFrame{Seq: 0, Data: probe}, nil, padRecordLimit)
 			// 两种探针的 send_ts 都在偏移 20（帧头 10 + 载荷偏移 10），
 			// 故共用同一 patch 路径；写两次无副作用。
-			if len(probe) > 0 && (probe[0] == controlKindRttProbe || probe[0] == controlKindClockProbe) {
-				patchRttProbeSendTS(sendBuffer, time.Now())
+			if len(probe) > 0 {
+				switch probe[0] {
+				case controlKindMeasurementProbe:
+					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindMeasurementReply:
+					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindClockProbe:
+					patchClockOffsetSendTS(sendBuffer, time.Now())
+				}
 			}
 			refreshWriteDeadline()
 			nw, err := tlsConn.Write(sendBuffer)

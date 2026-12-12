@@ -1,0 +1,43 @@
+{
+  "schema": "tlsvpn.one-way-delay.v1",
+  "units": "nanoseconds unless stated otherwise",
+  "vectors": [
+    {
+      "name": "four_timestamp_asymmetry_is_not_clock_offset",
+      "t2_minus_t1_ns": 30000000,
+      "t4_minus_t3_ns": 20000000,
+      "computed_theta_like_ns": 5000000,
+      "interpretation": "theta + (forward_delay - reverse_delay)/2; not identifiable as theta"
+    },
+    {
+      "name": "constant_offset_cancels_in_delay_variation",
+      "send_delta_ns": 1000000000,
+      "receive_delta_ns": 1012000000,
+      "delay_variation_ns": 12000000
+    },
+    {
+      "name": "delay_improvement",
+      "send_delta_ns": 1000000000,
+      "receive_delta_ns": 992000000,
+      "delay_variation_ns": -8000000
+    },
+    {
+      "name": "directional_loss",
+      "unique_received": 96,
+      "lost_after_reorder_deadline": 4,
+      "loss_ratio": 0.04
+    },
+    {
+      "name": "duplicates_do_not_inflate_received",
+      "unique_received": 96,
+      "duplicate_packets": 3,
+      "lost_after_reorder_deadline": 4,
+      "loss_ratio": 0.04
+    },
+    {
+      "name": "nearest_rank_p95",
+      "sorted_samples": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+      "p95": 19
+    }
+  ]
+}
