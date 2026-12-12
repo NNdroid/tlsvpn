@@ -71,11 +71,19 @@ absolute delay. Implementations MUST:
 
 ## 4. Directional loss
 
-Each direction has an independent monotonically increasing probe sequence.
+Each direction has an independent monotonically increasing uint32 probe
+sequence scoped to a nonzero measurement epoch. Before sequence exhaustion,
+the sender rotates the epoch and restarts at sequence 1; pending probes from
+the previous epoch are discarded, and the receiver resets that direction's
+tracker when it observes the new epoch.
+
 The receiver tracks unique sequence numbers and classifies a missing sequence
-as lost only after a common reorder/late-arrival deadline. Duplicates do not
-increase received count. Late packets are recorded separately and MUST NOT
-silently rewrite already-published windows. A direction with no valid samples
+as lost only after the common 2-second reorder deadline. Large gaps are stored
+as bounded sequence ranges with their own arrival deadlines, so a late packet
+inside a large gap can be removed from pending loss rather than being counted
+lost twice. Packets arriving within the deadline count as reordered; packets
+arriving after it are recorded as late/lost and MUST NOT rewrite finalized loss.
+Duplicates do not increase received count. A direction with no valid samples
 is unknown, not 0% loss.
 
 Go and Rust MUST use identical window boundaries, reorder deadline, duplicate
