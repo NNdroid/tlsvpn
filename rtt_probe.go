@@ -434,9 +434,10 @@ func (s *rttProbeScheduler) emitProbe(srcConn, replyOn int) {
 	if b == nil || b.probeCh == nil {
 		return
 	}
-	s.nonce++
-	if s.nonce == 0 {
-		s.nonce++
+	var rolled bool
+	s.epoch, s.nonce, rolled = nextMeasurementIdentity(s.epoch, s.nonce)
+	if rolled {
+		clear(s.pending)
 	}
 	nonce := s.nonce
 	s.pending[nonce] = pendingProbe{srcConn: srcConn, replyOn: replyOn, issued: time.Now()}
