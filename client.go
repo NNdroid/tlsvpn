@@ -2102,8 +2102,17 @@ func NewClient(ctx context.Context, cfg *Config) *Client {
 		c.rxReorder = NewOwnedReorderBuffer(tapDelivery.EnqueueOwned)
 	} else {
 		c.rxReorder = NewActorReorderBuffer(func(orderedFrame []byte) {
+			var started time.Time
+			if rxDiagEnabled() {
+				started = time.Now()
+			}
 			if _, werr := c.tap.Write(orderedFrame); werr != nil {
 				reportTapWriteErr(werr)
+			}
+			if !started.IsZero() {
+				if elapsed := time.Since(started); elapsed >= 50*time.Millisecond {
+					log.Warnf("[rx-diag] TAP write blocked=%s bytes=%d", elapsed, len(orderedFrame))
+				}
 			}
 		})
 		c.rxWorker = newRXSessionWorker(c.rxReorder)
