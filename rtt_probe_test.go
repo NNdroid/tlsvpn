@@ -78,7 +78,7 @@ func TestRttProbeRejectsMalformed(t *testing.T) {
 
 // TestRttProbeSendTSPatch 固定偏移写入：帧头 10B 之后的 send_ts 槽位。
 func TestRttProbeSendTSPatch(t *testing.T) {
-	when := time.Unix(0, 1234567890)
+	when := time.Now()
 	// 仅帧头、无载荷：偏移越界必须安全返回，不能 panic 也不能越界写。
 	short := make([]byte, 10)
 	patchRttProbeSendTS(short, when)
@@ -90,8 +90,8 @@ func TestRttProbeSendTSPatch(t *testing.T) {
 	buf := short // 帧头 10B
 	buf = append(buf, payload...)
 	patchRttProbeSendTS(buf, when)
-	if got := uint64At(buf, 10+rttProbeOffSendTS); got != 1234567890 {
-		t.Fatalf("send_ts=%d want=1234567890", got)
+	if got, want := uint64At(buf, 10+rttProbeOffSendTS), monotonicProbeNS(when); got != want {
+		t.Fatalf("send_ts=%d want monotonic timestamp=%d", got, want)
 	}
 	// 补丁只动 send_ts 槽位：kind/nonce 保持原值
 	if buf[10] != controlKindRttProbe || buf[11] != 0 {

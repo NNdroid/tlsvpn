@@ -93,8 +93,8 @@ func TestClockOffsetPatchSendTS(t *testing.T) {
 	}
 }
 
-// TestClockOffsetEstimatorConverges 验证线性最小化估计器收敛到真实 θ。
-func TestClockOffsetEstimatorConverges(t *testing.T) {
+// TestClockOffsetEstimatorStabilizesCompositeObservation 验证复合统计量在稳定路径条件下可收敛。
+func TestClockOffsetEstimatorStabilizesCompositeObservation(t *testing.T) {
 	e := newClockOffsetEstimator()
 	const (
 		trueThetaNS = int64(50_000_000)  // 50ms 偏移
@@ -114,11 +114,11 @@ func TestClockOffsetEstimatorConverges(t *testing.T) {
 	e.refresh()
 	got, ok := e.thetaNS()
 	if !ok {
-		t.Fatal("estimator not converged with 12 samples")
+		t.Fatal("composite estimator did not stabilize with 12 samples")
 	}
 	// (fwd-ret)/2 = 5ms = 5,000,000 ns。容差 ±1ms 覆盖 MAD 噪声。
 	if got < 4_000_000 || got > 6_000_000 {
-		t.Fatalf("theta = %d ns, want ~5,000,000", got)
+		t.Fatalf("composite observation = %d ns, want ~5,000,000", got)
 	}
 	if unc := e.uncertaintyUS(); unc > 2000 {
 		t.Fatalf("uncertainty = %d us, exceeds max", unc)
@@ -278,7 +278,7 @@ func TestClockOffsetEstimatorResetOnRefChange(t *testing.T) {
 		func(i int) *Backend { return conns[i] },
 		func() []int { return []int{0, 1} })
 
-	// 旧 ref（conn 0）收敛到某个 θ。
+	// 旧 ref 的统计量可以收敛，但它不是可校准的时钟偏移。
 	now := time.Now()
 	for i := 0; i < clockOffsetMinSamples+2; i++ {
 		t1 := uint64(now.Add(time.Duration(i) * time.Second).UnixNano())
@@ -291,14 +291,14 @@ func TestClockOffsetEstimatorResetOnRefChange(t *testing.T) {
 		})
 	}
 	s.est.refresh()
-	if _, _, ok := s.thetaNS(); !ok {
-		t.Fatal("precondition: estimator should converge on old ref samples")
+	if _, _, ok := s.thetaNS(); ok {
+		t.Fatal("path-asymmetry-contaminated statistic must not be published as calibrated offset")
 	}
 
 	// ref 切换到 conn 1（conn 0 掉线）：issueRound 必须重置估计器。
 	s.issueRound() // activeConns 返回 [0,1]，ref 仍 0 —— 不重置
-	if _, _, ok := s.thetaNS(); !ok {
-		t.Fatal("same ref must keep converged estimate")
+	if _, _, ok := s.thetaNS(); ok {
+		t.Fatal("same ref must remain uncalibrated without an independent clock reference")
 	}
 	s.activeConns = func() []int { return []int{1} }
 	s.issueRound() // ref 变为 1
@@ -306,7 +306,7 @@ func TestClockOffsetEstimatorResetOnRefChange(t *testing.T) {
 		t.Fatalf("target not updated: %d", s.target)
 	}
 	if _, _, ok := s.thetaNS(); ok {
-		t.Fatal("estimator must reset (θ not converged) when ref changes")
+		t.Fatal("ref change must not make an uncalibrated offset trustworthy")
 	}
 	// 重置后 pending 探针已发往新 ref（连接 1）。
 	if len(b1.probeCh) != 1 {

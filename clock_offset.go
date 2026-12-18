@@ -10,51 +10,22 @@ import (
 	"time"
 )
 
-// ======================= 双向时钟偏移探针（虚拟时钟同步） =======================
+// ======================= 双向时钟探针（未校准的复合观测） =======================
 //
-// 目的：为参考连接 ref 解出其自身的去程/回程不对称度，从而去掉跨路径探针分解
-// 里被迫引入的公共偏移 δ，恢复 fwd+ret=RTT 严格自洽。
+// 四时间戳探针用于观测两端时钟与路径行为，但它不能在未知路径不对称时
+// 单独解出真实时钟偏移。设 B 时钟 = A 时钟 + θ，正/反向网络时延为 F/R：
 //
-// 原理：跨路径探针（rtt_probe.go）假设 ref 对称，F_ref==B_ref==halfRef。真实
-// 链路常不对称，于是 decay 矩阵不变而 F_ref≠B_ref，单解无法区分——这是分解加
-// δ 的根源。这里用一个"两端各留两枚时间戳"的往返探针补上缺失的那半个方程：
+//   t2-t1 = F+θ
+//   t4-t3 = R-θ
+//   ((t2-t1)-(t4-t3))/2 = θ+(F-R)/2
 //
-//	A 发送 t1，B 接收 t2；B 回包发送 t3，A 接收 t4。
-//	  去程 RTT 分量：t2-t1 = F + θ
-//	  回程 RTT 分量：t4-t3 = B - θ
-//	  其中 θ = A 时钟相对 B 的偏移（B = A + θ）。
+// 因而中位数/MAD 只能描述这个复合观测的中心与离散程度，不能给出时钟校准
+// 误差上界。统计估计器仅保留作诊断；thetaNS()/theta_ns() 不向 API 发布它，
+// 也不得用于绝对单向时延或路径不对称校正。绝对单向时延须等待独立时钟参考
+// （NTP/PTP/GNSS 等）及明确误差界。
 //
-// t3 的精确性：t3 是"回包端决定发送"的时刻，即回包帧被注入 probeCh 的瞬间
-// （respond 内 time.Now()），而非"实际写出到 TCP"的时刻。两者之差是 probeCh
-// 队列 + 发送 goroutine 批处理的排队延迟。低负载下为微秒级，被 MAD·1.4826 的
-// 不确定度噪声吸收；高负载下该延迟会系统性偏小 θ。故 off_ts 字段把 t3 由对端
-// 显式填回，本端不靠 issued 时刻近似。
-//
-// 两次测量内路径准静态时，θ 由对称差解出：
-//
-//	θ ≈ ((t2-t1) - (t4-t3)) / 2 = (B - F)/2
-//
-// 这正是 ref 的不对称度。样本集上取中位数 + MAD·1.4826 的线性最小化
-// （L∞ 最优、对离群值鲁棒），样本不足或残余不确定度过大时判 θ 不可信，调用方
-// 回退到现有锚定法 + δ。
-//
-// 抗指纹：与 RTT 探针同纪律——seq==0 控制帧，由发送 goroutine 用
-// appendPaddedFrame 写出，探测节奏抖动，帧尺寸与正常记录/keepalive 同分布。
-//
-// 载荷固定 30B（镜像 rttProbeWireLen 的固定长度纪律）：
-//
-//	[0]       kind    0x05 时钟偏移探针 / 0x06 回包
-//	[1]       flags  必须为 0
-//	[2:6]     nonce  uint32 BE，发起端关联 id
-//	[6:10]    conn   uint32 BE，目标连接 index
-//	[10:18]   send_ts uint64 BE，发起端发送时间戳（发送 goroutine 写入）
-//	[18:26]   recv_ts uint64 BE，回包端接收时刻；探针=0，回包=填充
-//	[26:30]   off_ts  uint32 BE，回包端注入时刻（UnixMilli 低 32 位）。即 t3 的
-//	                  权威来源：回包端在 respond 内取 time.Now().UnixMilli() 写入，
-//	                  本端据此精确解出 t3，不用 issued 时刻近似。uint32 存 UnixMilli
-//	                  低 32 位，32 位纳秒溢出前可覆盖 ~136 年，无回绕风险；毫秒粒度
-//	                  对 θ 估计足够（θ 精度受 U 上限 2000µs 约束，1ms 量化误差在
-//	                  MAD 噪声容差内）。0=对端未填（本端跳过该样本）。
+// t1/t2/t3/t4 仍按当前 wire contract 编码，避免本阶段改变协议兼容性。
+// RTT 探针另行使用发起端本地单调时钟，两个时钟域不可混用。
 const (
 	controlKindClockProbe byte = 0x05
 	controlKindClockReply byte = 0x06
@@ -174,7 +145,7 @@ type offsetSample struct {
 // （其余寿命由 ref 切换时的整体重置兜底）。
 const clockOffsetSampleMaxAge = 120 * time.Second
 
-// clockOffsetEstimator 维护样本缓冲，线性最小化估计 θ（ns，A 相对 B）+ 不确定度 U（µs）。
+// clockOffsetEstimator 维护样本缓冲，估计复合统计量 θ+(F-R)/2（ns）及其离散度（µs）；不是时钟校准器。
 //
 // θ 不可信（样本不足或 U 超阈）时 thetaNS 返回 ok=false，调用方回退现有锚定法。
 //
@@ -227,7 +198,7 @@ func (e *clockOffsetEstimator) count() int {
 	return len(e.samples)
 }
 
-// thetaNS 返回估计的时钟偏移（ns，A 相对 B）；不可信时返回 0 且 ok=false。
+// thetaNS 返回内部复合统计量；不得将其解释为真实时钟偏移。
 // 读原子发布值，供快照 goroutine 安全调用。
 func (e *clockOffsetEstimator) thetaNS() (int64, bool) {
 	if !e.pubConverged.Load() {
@@ -241,7 +212,7 @@ func (e *clockOffsetEstimator) uncertaintyUS() uint64 {
 	return e.pubUncUS.Load()
 }
 
-// solve 重算 θ 与不确定度 U，并记录收敛态。调度 goroutine 独占。
+// solve 重算复合统计量与样本离散度。收敛只代表统计稳定，不代表时钟校准可信。
 func (e *clockOffsetEstimator) solve() {
 	e.dirty = false
 	e.converged = false
@@ -404,17 +375,12 @@ func (s *clockOffsetScheduler) start() { goSafe(s.run) }
 // stop 终止调度 goroutine。
 func (s *clockOffsetScheduler) stop() { s.cancel() }
 
-// thetaNS 供快照读取当前估计：θ(ns)、不确定度 U(µs)、是否可信。
-// 不可信（样本不足/U 超阈）返回 0,0,false。读原子发布值，无锁。
+// thetaNS is retained for API compatibility, but intentionally reports unavailable.
+// The four-timestamp estimator observes clock offset PLUS path asymmetry; MAD
+// measures dispersion and cannot bound that systematic ambiguity. Do not expose
+// its composite value as a calibrated clock offset or absolute one-way delay.
 func (s *clockOffsetScheduler) thetaNS() (thetaNS int64, uncUS uint64, ok bool) {
-	if s == nil {
-		return 0, 0, false
-	}
-	th, ok := s.est.thetaNS()
-	if !ok {
-		return 0, 0, false
-	}
-	return th, s.est.uncertaintyUS(), true
+	return 0, 0, false
 }
 
 // onFrame 读循环回调（在物理连接读 goroutine 内调用，必须非阻塞）。

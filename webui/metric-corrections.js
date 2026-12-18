@@ -230,14 +230,32 @@
     const share = sampled ? num(s._share_pct).toFixed(1) + '%' : '-';
     const batchRate = sampled ? num(s._batch_ps).toFixed(num(s._batch_ps) < 10 ? 1 : 0) + '/s' : '-';
     const eta = fmtSchedulerEta(num(s._queue_eta_us));
-    // 双向时钟偏移 θ/U（schedulerConnJSON，ns/µs）：只在收敛时显示。θ 的可信度
-    // 直接决定 fwd/ret 单向拆分的置信度，是判断探针读数能不能当真用的关键。
-    // θ ns→µs 后走 fmtMsUs；U 本身已是 µs。符号显式带出（偏移可负）。
-    let clock = '';
-    if (s.clock_offset_converged && s.clock_offset_ns !== undefined) {
-      const thUS = Number(s.clock_offset_ns) / 1000; // ns→µs（可为小数/负数）
-      clock = ' · θ ' + fmtMsUs(thUS) + 'ms ± U ' + fmtMsUs(num(s.clock_offset_unc_us)) + 'ms';
-    }
+    // v7 does not claim absolute one-way delay without an independent clock calibration.
+    const clock = s.absolute_one_way_delay_available ? ' · absolute OWD calibrated' : ' · ' + t('sched.owd_unavailable');
+    const fmtDeltaNS = function (value) {
+      const n = Number(value) || 0;
+      const sign = n > 0 ? '+' : '';
+      const abs = Math.abs(n);
+      if (abs >= 1e6) return sign + (n / 1e6).toFixed(2) + ' ms';
+      if (abs >= 1e3) return sign + (n / 1e3).toFixed(1) + ' µs';
+      return sign + n.toFixed(0) + ' ns';
+    };
+    const txDelta = num(s.tx_delay_variation_samples) > 0
+      ? ' · ' + t('sched.delta_tx') + ' ' + fmtDeltaNS(s.tx_delay_variation_ewma_ns) + ' (n=' + num(s.tx_delay_variation_samples) + ')'
+      : '';
+    const rxProbeDelta = num(s.rx_probe_delay_variation_samples) > 0
+      ? ' · ' + t('sched.delta_rx_probe') + ' ' + fmtDeltaNS(s.rx_probe_delay_variation_ewma_ns) + ' (n=' + num(s.rx_probe_delay_variation_samples) + ')'
+      : '';
+    const rxReplyDelta = num(s.rx_reply_delay_variation_samples) > 0
+      ? ' · ' + t('sched.delta_rx_reply') + ' ' + fmtDeltaNS(s.rx_reply_delay_variation_ewma_ns) + ' (n=' + num(s.rx_reply_delay_variation_samples) + ')'
+      : '';
+    const peerProbeTotal = num(s.peer_probe_received) + num(s.peer_probe_lost);
+    const replyProbeTotal = num(s.reply_probe_received) + num(s.reply_probe_lost);
+    const lossMeta = (peerProbeTotal > 0
+      ? ' · ' + t('sched.peer_loss') + ' ' + (num(s.peer_probe_loss_ppm) / 10000).toFixed(2) + '% (' + num(s.peer_probe_lost) + '/' + peerProbeTotal + ')'
+      : '') + (replyProbeTotal > 0
+      ? ' · ' + t('sched.reply_loss') + ' ' + (num(s.reply_probe_loss_ppm) / 10000).toFixed(2) + '% (' + num(s.reply_probe_lost) + '/' + replyProbeTotal + ')'
+      : '');
     const meta = t('sched.queue') + ' ' + fmtBytes(num(s.queued_bytes)) + ' · ' +
       t('sched.assign') + ' ' + alloc + ' (' + share + ') · ' +
       t('sched.capacity') + ' ' + (capacity ? capacity.toFixed(capacity < 10 ? 1 : 0) + ' Mbps' : '-') +
@@ -247,7 +265,7 @@
       // 看出非饱和路径"被喂速率 ≠ 容量"的差别。
       (num(s.deliver_rate_mbps) > 0 ? ' · ' + t('sched.weight') + ' ' + num(s.deliver_rate_mbps).toFixed(num(s.deliver_rate_mbps) < 10 ? 1 : 0) + ' Mbps' : '') + ' · ' +
       t('sched.qeta') + ' ' + eta + ' · ' + t('sched.batches') + ' ' + batchRate +
-      (s.carry_pending ? ' · ' + t('sched.carry') : '') + clock;
+      (s.carry_pending ? ' · ' + t('sched.carry') : '') + clock + txDelta + rxProbeDelta + rxReplyDelta + lossMeta;
     // TCP 重传（最近 200ms 采样窗的差分）：时延地板对丢包不敏感，重传是
     // "正在丢段"的独立信号。>0 才显示，避免稳态路径的常驻噪音。meta 整体
     // 走 esc()，着色片段必须在转义之外单独拼接（否则显示成字面 <span>）。

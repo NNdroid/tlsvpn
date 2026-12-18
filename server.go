@@ -1804,9 +1804,6 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 		if req.RTTProbe && session.rttProbe != nil {
 			session.rttProbe.enable()
 		}
-		if req.ClockOffset && session.clockOffset != nil {
-			session.clockOffset.enable()
-		}
 
 		log.Infof("[%s] 🔗 existing session gained a new physical connection (active connections: %d)", clientID, session.ActiveConns)
 	} else {
@@ -1885,9 +1882,6 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 		// 双向时钟偏移探针：先建以便 rttProbe 的 clockTheta 闭包读到收敛结果。
 		session.clockOffset = newClockOffsetScheduler(parentCtx, session.probeResolveConn, session.probeActiveConns)
 		session.clockOffset.start()
-		if req.ClockOffset {
-			session.clockOffset.enable()
-		}
 		// 把 θ 读取器挂到本会话 port，使 Backend 快照能暴露虚拟时钟收敛状态。
 		port.SetClockOffsetTheta(func() (int64, uint64, bool) { return session.clockOffset.thetaNS() })
 		// 跨路径 RTT 探针：resolver 扫本会话 conns；仅 req.RTTProbe 时启用。
@@ -2057,7 +2051,7 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 	serverExporter := tlsExporterFromConnLabel(conn, serverProofLabel)
 	respErr := s.sendResp(conn, serverExporter, true, "OK", clientID, sessionID, v4cidr, v6cidr,
 		groupOffer, clientTxRate, serverTxRate,
-		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, req.ClockOffset, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
+		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, false, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
 	conn.SetWriteDeadline(time.Time{})
 	if respErr != nil {
 		log.Debugf("[%s] failed to send handshake response: %v", clientID, respErr)
@@ -2210,8 +2204,15 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 			// 共用），即使排队也测得精确发送时刻。
 			sendBuffer = sendBuffer[:0]
 			sendBuffer, _ = appendPaddedFrame(sendBuffer, VPNFrame{Seq: 0, Data: probe}, nil, padRecordLimit)
-			if len(probe) > 0 && (probe[0] == controlKindRttProbe || probe[0] == controlKindClockProbe) {
-				patchRttProbeSendTS(sendBuffer, time.Now())
+			if len(probe) > 0 {
+				switch probe[0] {
+				case controlKindMeasurementProbe:
+					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindMeasurementReply:
+					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindClockProbe:
+					patchClockOffsetSendTS(sendBuffer, time.Now())
+				}
 			}
 			refreshWriteDeadline()
 			if _, err := conn.Write(sendBuffer); err != nil {

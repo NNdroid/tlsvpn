@@ -36,16 +36,14 @@ func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, c
 			sink.applyPeerActiveBitmap(bm)
 		}
 		return ok // 长度畸形的 0x07 不认领：交门控断链，与其它未知载荷同待遇
-	case controlKindRttProbe, controlKindRttReply:
-		if rtt != nil && isRttProbeFrame(frame) {
+	case controlKindMeasurementProbe, controlKindMeasurementReply:
+		if rtt != nil && isMeasurementProbeFrame(frame) {
 			rtt.onFrame(frame, connIndex)
 			return true
 		}
-	case controlKindClockProbe, controlKindClockReply:
-		if clock != nil && isClockOffsetFrame(frame) {
-			clock.onFrame(frame, connIndex)
-			return true
-		}
+	case controlKindRttProbe, controlKindRttReply:
+		// v7 不再发出 v6 RTT 探针；旧 kind 不作为兼容路径接受。
+		return false
 	}
 	// 0x01/0x02（FEC parity/mode）与其余未知 kind 不在此认领：前者属于 FEC
 	// 会话管线（门控后按协商状态分发），后者按违规断链。

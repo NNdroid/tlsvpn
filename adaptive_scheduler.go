@@ -256,6 +256,39 @@ type schedulerConnJSON struct {
 	// ProbeAtMs 最近一次发布 fwd/ret 的 unix 毫秒；0=尚未收敛。面板据此显示
 	// "上次计算时间"。仅观测，不在 TLSVPN 线上。
 	ProbeAtMs uint64 `json:"probe_at_ms,omitempty"`
+	AbsoluteOneWayDelayAvailable bool   `json:"absolute_one_way_delay_available"`
+	ClockCalibrationState        string `json:"clock_calibration_state"`
+
+	// Protocol-v7 delay variation is a signed interval-delta measurement, not
+	// absolute one-way delay. tx is local-send→peer-receive; rx_probe is peer
+	// probe-send→local-receive; rx_reply is peer reply-send→local-receive.
+	TxDelayVariationNS          int64  `json:"tx_delay_variation_ns,omitempty"`
+	TxDelayVariationEWMANS      int64  `json:"tx_delay_variation_ewma_ns,omitempty"`
+	TxDelayVariationSamples     uint64 `json:"tx_delay_variation_samples,omitempty"`
+	RxProbeDelayVariationNS     int64  `json:"rx_probe_delay_variation_ns,omitempty"`
+	RxProbeDelayVariationEWMANS int64  `json:"rx_probe_delay_variation_ewma_ns,omitempty"`
+	RxProbeDelayVariationSamples uint64 `json:"rx_probe_delay_variation_samples,omitempty"`
+	RxReplyDelayVariationNS    int64  `json:"rx_reply_delay_variation_ns,omitempty"`
+	RxReplyDelayVariationEWMANS int64  `json:"rx_reply_delay_variation_ewma_ns,omitempty"`
+	RxReplyDelayVariationSamples uint64 `json:"rx_reply_delay_variation_samples,omitempty"`
+
+	// Sequence loss is session-global (not per physical path); the same aggregate
+	// counters are copied into each connection row to avoid false per-path gaps.
+	PeerProbeLossPPM      uint64 `json:"peer_probe_loss_ppm,omitempty"`
+	PeerProbeReceived     uint64 `json:"peer_probe_received,omitempty"`
+	PeerProbeLost         uint64 `json:"peer_probe_lost,omitempty"`
+	PeerProbeDuplicates   uint64 `json:"peer_probe_duplicates,omitempty"`
+	PeerProbeReordered    uint64 `json:"peer_probe_reordered,omitempty"`
+	PeerProbeLate         uint64 `json:"peer_probe_late,omitempty"`
+	PeerProbePending      uint64 `json:"peer_probe_pending,omitempty"`
+	ReplyProbeLossPPM     uint64 `json:"reply_probe_loss_ppm,omitempty"`
+	ReplyProbeReceived    uint64 `json:"reply_probe_received,omitempty"`
+	ReplyProbeLost        uint64 `json:"reply_probe_lost,omitempty"`
+	ReplyProbeDuplicates  uint64 `json:"reply_probe_duplicates,omitempty"`
+	ReplyProbeReordered   uint64 `json:"reply_probe_reordered,omitempty"`
+	ReplyProbeLate        uint64 `json:"reply_probe_late,omitempty"`
+	ReplyProbePending     uint64 `json:"reply_probe_pending,omitempty"`
+
 	// ClockOffsetNS 双向时钟偏移探针解出的时钟偏移 θ（ns，客户端视角相对服务端）。
 	// 非零表示 θ 已收敛，去/回程不对称度已被解出（fwd+ret=RTT 严格自洽）；
 	// 0=未收敛（仍走锚定法 + δ）。仅观测，不在 TLSVPN 线上。
@@ -432,7 +465,32 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 		RetOneWayUS:        b.retOneWayUS.Load(),
 		MinRttUS:           minRTT,
 		ProbeAtMs:          b.probeUpdatedAt.Load(),
+		AbsoluteOneWayDelayAvailable: false,
+		ClockCalibrationState:        "unavailable",
 		ProbeTimeoutStreak: b.probeTimeoutStreak.Load(),
+		TxDelayVariationNS:           b.txDelayVariationNS.Load(),
+		TxDelayVariationEWMANS:       b.txDelayVariationEWMANS.Load(),
+		TxDelayVariationSamples:      b.txDelayVariationSamples.Load(),
+		RxProbeDelayVariationNS:      b.rxProbeDelayVariationNS.Load(),
+		RxProbeDelayVariationEWMANS:  b.rxProbeDelayVariationEWMANS.Load(),
+		RxProbeDelayVariationSamples: b.rxProbeDelayVariationSamples.Load(),
+		RxReplyDelayVariationNS:      b.rxReplyDelayVariationNS.Load(),
+		RxReplyDelayVariationEWMANS:  b.rxReplyDelayVariationEWMANS.Load(),
+		RxReplyDelayVariationSamples: b.rxReplyDelayVariationSamples.Load(),
+		PeerProbeLossPPM:             b.peerProbeLossPPM.Load(),
+		PeerProbeReceived:            b.peerProbeReceived.Load(),
+		PeerProbeLost:                b.peerProbeLost.Load(),
+		PeerProbeDuplicates:          b.peerProbeDuplicates.Load(),
+		PeerProbeReordered:           b.peerProbeReordered.Load(),
+		PeerProbeLate:                b.peerProbeLate.Load(),
+		PeerProbePending:             b.peerProbePending.Load(),
+		ReplyProbeLossPPM:            b.replyProbeLossPPM.Load(),
+		ReplyProbeReceived:           b.replyProbeReceived.Load(),
+		ReplyProbeLost:               b.replyProbeLost.Load(),
+		ReplyProbeDuplicates:         b.replyProbeDuplicates.Load(),
+		ReplyProbeReordered:          b.replyProbeReordered.Load(),
+		ReplyProbeLate:               b.replyProbeLate.Load(),
+		ReplyProbePending:            b.replyProbePending.Load(),
 		GroupMinRttUS:      b.schedEnvMinRttUS.Load(),
 		GroupMaxRttUS:      b.schedEnvMaxRttUS.Load(),
 		GroupFwdFloorUS:    b.schedEnvFwdFloorUS.Load(),
