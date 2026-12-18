@@ -1,6 +1,7 @@
 package main
 
 import (
+	stdlog "log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,9 +27,10 @@ const reorderOutQueue = 256
 const reorderBatchHotCap = 64
 
 type reorderBatch struct {
-	frames [reorderBatchHotCap][]byte
-	n      int
-	next   *reorderBatch
+	frames   [reorderBatchHotCap][]byte
+	n        int
+	next     *reorderBatch
+	queuedAt time.Time
 }
 
 func newReorderBatch() any { return new(reorderBatch) }
@@ -39,6 +41,7 @@ func getReorderBatch() *reorderBatch {
 	b := reorderBatchPool.Get().(*reorderBatch)
 	b.n = 0
 	b.next = nil
+	b.queuedAt = time.Time{}
 	return b
 }
 
@@ -49,6 +52,7 @@ func putReorderBatch(b *reorderBatch) {
 	clear(b.frames[:b.n])
 	b.n = 0
 	b.next = nil
+	b.queuedAt = time.Time{}
 	reorderBatchPool.Put(b)
 }
 
