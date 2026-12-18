@@ -415,6 +415,12 @@ func (rb *ReorderBuffer) deliver(batch *reorderBatch) {
 	if batch == nil {
 		return
 	}
+	if rxDiagEnabled() {
+		now := time.Now()
+		for b := batch; b != nil; b = b.next {
+			b.queuedAt = now
+		}
+	}
 	select {
 	case rb.outChan <- batch:
 	case <-rb.closed:
@@ -447,10 +453,21 @@ func (rb *ReorderBuffer) outWorker() {
 func (rb *ReorderBuffer) outputBatch(batch *reorderBatch) {
 	for batch != nil {
 		next := batch.next
+		if rxDiagEnabled() && !batch.queuedAt.IsZero() {
+			if wait := time.Since(batch.queuedAt); wait >= 50*time.Millisecond {
+				stdlog.Printf("[rx-diag] reorder output queue wait=%s frames=%d", wait, batch.n)
+			}
+		}
 		for i := 0; i < batch.n; i++ {
 			frame := batch.frames[i]
 			if rb.outFunc != nil && len(frame) > 0 {
+				started := time.Now()
 				rb.outFunc(frame)
+				if rxDiagEnabled() {
+					if elapsed := time.Since(started); elapsed >= 50*time.Millisecond {
+						stdlog.Printf("[rx-diag] reorder output callback blocked=%s frame_bytes=%d", elapsed, len(frame))
+					}
+				}
 				if rb.outOwned {
 					continue
 				}
