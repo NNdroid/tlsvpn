@@ -813,3 +813,23 @@ func TestBrutalRatesPreserveExplicitZero(t *testing.T) {
 		})
 	}
 }
+
+func TestBrutalRatesAPIExplicitZero(t *testing.T) {
+	old := &Config{
+		Mode: "client", PSK: "0123456789abcdef0123456789abcdef",
+		Addr: "127.0.0.1:4000",
+	}
+	zero := json.RawMessage(`{"mode":"client","psk":"0123456789abcdef0123456789abcdef","addr":"127.0.0.1:4000","brutal_up":0,"brutal_down":0}`)
+	cfg, _, err := mergeAndValidateConfig(old, zero, nil, nil)
+	if err != nil { t.Fatalf("explicit zero rates rejected: %v", err) }
+	if cfg.BrutalUp != 0 || cfg.BrutalDown != 0 {
+		t.Fatalf("API explicit zero rates normalized to %d/%d", cfg.BrutalUp, cfg.BrutalDown)
+	}
+	omitted := json.RawMessage(`{"mode":"client","psk":"0123456789abcdef0123456789abcdef","addr":"127.0.0.1:4000"}`)
+	cfg, _, err = mergeAndValidateConfig(old, omitted, nil, nil)
+	if err != nil { t.Fatalf("omitted rates rejected: %v", err) }
+	if cfg.BrutalUp != 100 || cfg.BrutalDown != 500 {
+		t.Fatalf("omitted rates defaults = %d/%d, want 100/500", cfg.BrutalUp, cfg.BrutalDown)
+	}
+}
+
