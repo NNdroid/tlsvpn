@@ -1879,11 +1879,7 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 			port.SetFecNearWindowMs(srvCfg.FecNearWindowMs)
 			port.SetProbeMinHalfRTTUs(intValue(srvCfg.ProbeMinHalfRTTUs))
 		}
-		// 双向时钟偏移探针：先建以便 rttProbe 的 clockTheta 闭包读到收敛结果。
-		session.clockOffset = newClockOffsetScheduler(parentCtx, session.probeResolveConn, session.probeActiveConns)
-		session.clockOffset.start()
-		// 把 θ 读取器挂到本会话 port，使 Backend 快照能暴露虚拟时钟收敛状态。
-		port.SetClockOffsetTheta(func() (int64, uint64, bool) { return session.clockOffset.thetaNS() })
+		// v7 不启动旧四时间戳时钟偏移估计器；绝对单向时延不做未经校准的推导。
 		// 跨路径 RTT 探针：resolver 扫本会话 conns；仅 req.RTTProbe 时启用。
 		// minHalfRefUS 从本会话 port 原子读取，配置热更后下一轮收敛即生效。
 		session.rttProbe = newRttProbeScheduler(parentCtx, session.probeResolveConn, session.probeActiveConns,
