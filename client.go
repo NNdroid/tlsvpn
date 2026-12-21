@@ -2048,12 +2048,7 @@ func NewClient(ctx context.Context, cfg *Config) *Client {
 	c.txPort.SetFecNearWindowMs(cfg.FecNearWindowMs)
 	// 单向时延物理锚定下界（µs），抑制 ref 自回包亚毫秒极值造成的锚定伪值。
 	c.txPort.SetProbeMinHalfRTTUs(intValue(cfg.ProbeMinHalfRTTUs))
-	// 双向时钟偏移探针：与 RTT 探针同纪律，独立协商、独立定时。仅作两端时钟偏移
-	// 的观测展示（快照 clock_offset_ns），不参与单向时延分解——绝对分解欠定。
-	c.clockOffset = newClockOffsetScheduler(ctx, c.probeResolveConn, c.probeActiveConns)
-	c.clockOffset.start()
-	// 把 θ 读取器挂到 tx 端口，使 Backend 快照能暴露时钟偏移观测值。
-	c.txPort.SetClockOffsetTheta(func() (int64, uint64, bool) { return c.clockOffset.thetaNS() })
+	// v7 不再启动旧四时间戳时钟偏移估计器；绝对单向时延保持 unavailable。
 	// 跨路径 RTT 探针：解析器按 connIndex 取当前 Backend，连接数随配置固定。
 	// minHalfRefUS 从端口原子读取，使配置热更在下一轮收敛即生效。
 	c.rttProbe = newRttProbeScheduler(ctx, c.probeResolveConn, c.probeActiveConns,
@@ -2960,12 +2955,6 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	if resp.RTTProbe && c.rttProbe != nil {
 		c.rttProbe.enable()
 	}
-	// 服务端同意双向时钟偏移探针：开启偏移探测（幂等）。未协商成功时 rttProbe
-	// 仍按锚定法 + δ 工作，单向时延行为不变。
-	if resp.ClockOffset && c.clockOffset != nil {
-		c.clockOffset.enable()
-	}
-
 	c.networkSetup.Lock()
 	var lifecycleErr error
 	if !c.usesNetifd() && c.tapName != "mem" && netlinkTunnelSupported() {
