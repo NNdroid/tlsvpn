@@ -108,7 +108,7 @@ A successful response contains:
 | Field | Type | Meaning |
 |---|---|---|
 | `server_proof` | string | Mandatory 32-byte HMAC-SHA256 over the exact response JSON with this field set to an empty string. |
-| `protocol_version` | integer | MUST equal `6`. |
+| `protocol_version` | integer | MUST equal `7`. |
 | `session_epoch` | integer | Logical key/sequence epoch. |
 | `success` | bool | Handshake result. |
 | `message` | string | Human-readable result. |
@@ -584,7 +584,7 @@ Protocol errors MUST terminate the affected physical connection rather than rein
 
 ## 17. Cross-language conformance
 
-`testdata/protocol_golden.json` is the machine-readable deterministic wire contract. It MUST carry `version: 6` and be regenerated whenever a deliberate v3 wire change is made.
+`testdata/protocol_golden.json` is the machine-readable deterministic wire contract. It MUST carry `version: 7` and be regenerated whenever a deliberate protocol wire change is made.
 
 Go and Rust implementations MUST validate the same golden vectors for:
 
@@ -597,4 +597,4 @@ Go and Rust implementations MUST validate the same golden vectors for:
 
 An implementation is not v3-compatible until it implements this contract exactly. No v2 compatibility shim is part of v3.
 
-Any future deliberate wire-incompatible semantic change MUST increment the application protocol version rather than adding ambiguous fallback behavior to v6.
+Any future deliberate wire-incompatible semantic change MUST increment the application protocol version rather than adding ambiguous fallback behavior to the current protocol.
