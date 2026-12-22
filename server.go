@@ -395,7 +395,6 @@ type ClientSession struct {
 	SessionID          string
 	Port               *AsyncPort
 	rttProbe           *rttProbeScheduler    // 跨路径 RTT 探针（req.RTTProbe 时启用）
-	clockOffset        *clockOffsetScheduler // 双向时钟偏移探针（req.ClockOffset 时启用）
 	IPv4               string
 	IPv6               string
 	MAC                string
@@ -434,7 +433,7 @@ type ClientSession struct {
 // dispatchRxControlFrame 会话级控制平面分流：共享核心见 dispatchControlFrame
 // （rx_control.go）。ClientSession 实现 peerBitmapSink。
 func (session *ClientSession) dispatchRxControlFrame(frame []byte, connIndex int) bool {
-	return dispatchControlFrame(frame, connIndex, session.rttProbe, session.clockOffset, session)
+	return dispatchControlFrame(frame, connIndex, session.rttProbe, session)
 }
 
 // applyPeerActiveBitmap 实现 peerBitmapSink：按 connIndex 刷新各自的对端活跃
@@ -2047,7 +2046,7 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 	serverExporter := tlsExporterFromConnLabel(conn, serverProofLabel)
 	respErr := s.sendResp(conn, serverExporter, true, "OK", clientID, sessionID, v4cidr, v6cidr,
 		groupOffer, clientTxRate, serverTxRate,
-		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, false, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
+		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
 	conn.SetWriteDeadline(time.Time{})
 	if respErr != nil {
 		log.Debugf("[%s] failed to send handshake response: %v", clientID, respErr)
@@ -2645,7 +2644,7 @@ func handshakeEncSalts(encAlgo int, saltA, saltB [encSaltSize]byte) (string, str
 
 func (s *Server) sendResp(w io.Writer, exporter []byte, ok bool, msg, clientID, sessionID, v4cidr, v6cidr string,
 	brutalGroups bool, cliTotalTx, srvTotalTx uint64,
-	fec bool, fecGroup uint32, encAlgo int, encSalt, encSalt2, sessionToken string, encrypt bool, rttProbe bool, clockOffset bool, protocolVersion int, epoch uint64,
+	fec bool, fecGroup uint32, encAlgo int, encSalt, encSalt2, sessionToken string, encrypt bool, rttProbe bool, protocolVersion int, epoch uint64,
 	tlsInfo *TLSHandshakeInfo, padRecordLimit ...int) error {
 	resp := HandshakeResp{
 		ProtocolVersion: protocolVersion, SessionEpoch: epoch,
@@ -2656,7 +2655,7 @@ func (s *Server) sendResp(w io.Writer, exporter []byte, ok bool, msg, clientID, 
 		GwV4: s.v4Gw, GwV6: s.v6Gw, Padding: generatePadding(100, 500),
 		BrutalGroups: brutalGroups, BrutalTotalTx: cliTotalTx, BrutalTotalRx: srvTotalTx,
 		FEC: fec, FecGroup: int(fecGroup), Encrypt: encrypt, EncAlgo: encAlgo, EncSalt: encSalt, EncSalt2: encSalt2,
-		RTTProbe: rttProbe, ClockOffset: clockOffset,
+		
 		SessionToken: sessionToken, TLS: tlsInfo,
 	}
 	if ok {
