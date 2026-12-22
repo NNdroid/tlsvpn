@@ -2206,8 +2206,6 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
 				case controlKindMeasurementReply:
 					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
-				case controlKindClockProbe:
-					patchClockOffsetSendTS(sendBuffer, time.Now())
 				}
 			}
 			refreshWriteDeadline()
