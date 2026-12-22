@@ -289,16 +289,6 @@ type schedulerConnJSON struct {
 	ReplyProbeLate        uint64 `json:"reply_probe_late,omitempty"`
 	ReplyProbePending     uint64 `json:"reply_probe_pending,omitempty"`
 
-	// ClockOffsetNS 双向时钟偏移探针解出的时钟偏移 θ（ns，客户端视角相对服务端）。
-	// 非零表示 θ 已收敛，去/回程不对称度已被解出（fwd+ret=RTT 严格自洽）；
-	// 0=未收敛（仍走锚定法 + δ）。仅观测，不在 TLSVPN 线上。
-	ClockOffsetNS int64 `json:"clock_offset_ns,omitempty"`
-	// ClockOffsetUncUS θ 的残余不确定度（µs）。越大表示两端时钟/路径抖动越大，
-	// 0=尚未收敛。仅观测，不在 TLSVPN 线上。
-	ClockOffsetUncUS uint64 `json:"clock_offset_unc_us,omitempty"`
-	// ClockOffsetConverged θ 是否可信（样本充分且不确定度在阈内）。面板据此
-	// 显示"虚拟时钟已同步"状态。仅观测，不在 TLSVPN 线上。
-	ClockOffsetConverged bool `json:"clock_offset_converged,omitempty"`
 	// Eligible 该路径是否落在本批资格包络内（true=进入候选集参与排名）。
 	// false 表示被 buildEligibleCandidates 排除，ExcludeReason 给出原因。
 	// 面板据此把"去程最快却待命"解释成包络外，而不是选路 bug。
@@ -540,14 +530,6 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 	}
 	snap.RetCongestUS = b.retCongestUS.Load()
 	snap.GroupRetWindowUS = b.schedEnvRetWindowUS.Load()
-	// 时钟偏移 θ/U：仅当注入且已收敛时暴露，面板据此显示"虚拟时钟已同步"。
-	if b.clockOffsetTheta != nil {
-		if th, unc, ok := b.clockOffsetTheta(); ok {
-			snap.ClockOffsetNS = th
-			snap.ClockOffsetUncUS = unc
-			snap.ClockOffsetConverged = true
-		}
-	}
 	return snap
 }
 
