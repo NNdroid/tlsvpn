@@ -148,10 +148,6 @@ type Backend struct {
 	// 仅 rttMode 批发布（0=交互区间/未建立）。
 	schedEnvRetWindowUS atomic.Uint64
 	oneWayModePtr       *atomic.Int32 // 指向所属 AsyncPort 的 oneWayMode
-	// clockOffsetTheta 提供所属会话的双向时钟偏移 θ（ns）+ 不确定度 U（µs）+
-	// 是否收敛。由 Client/ServerSession 在初始化 Backend 时注入，使快照可暴露
-	// θ/U 收敛状态。nil=未注入（快照省略这些字段）。
-	clockOffsetTheta func() (thetaNS int64, uncUS uint64, ok bool)
 	rateSampleBytes  uint64
 	rateSampleStart  time.Time
 
@@ -280,10 +276,6 @@ type AsyncPort struct {
 	decisionRing []schedDecisionEntry
 	decisionLast schedDecisionEntry
 
-	// clockOffsetTheta 提供本端会话的双向时钟偏移 θ（ns）+ 不确定度 U（µs）+
-	// 是否收敛。由 Client/ServerSession 注入所属 clockOffsetScheduler 的读取器；
-	// Register*Backend 复制到每个 Backend，使快照可暴露 θ/U 收敛状态。nil=未注入。
-	clockOffsetTheta func() (thetaNS int64, uncUS uint64, ok bool)
 
 	// Adaptive multipath state. Input bytes are accounted independently from
 	// frame count so 64 tiny packets no longer look like 64 full-MTU packets.
@@ -427,12 +419,6 @@ func (p *AsyncPort) SetProbeMinHalfRTTUs(us int) {
 	p.probeMinHalfRTTUS.Store(uint64(us))
 }
 
-// SetClockOffsetTheta 注入双向时钟偏移 θ 的读取器（供快照暴露收敛状态）。
-// 在端口承载 Backend 前调用；后续注册的 Backend 即带上该读取器。
-func (p *AsyncPort) SetClockOffsetTheta(f func() (int64, uint64, bool)) {
-	p.clockOffsetTheta = f
-}
-
 // FecStrategy 返回当前 parity 分发策略（供快照/面板展示）。热路径零分配读取。
 func (p *AsyncPort) FecStrategy() FecStrategy {
 	return fecStrategyForCode(p.fecStrategy.Load())
@@ -486,7 +472,6 @@ func (p *AsyncPort) RegisterBackend(ch chan []VPNFrame, rttCache *uint32) *Backe
 	defer p.backendsMu.Unlock()
 	b := &Backend{ch: ch, rttCache: rttCache}
 	b.oneWayModePtr = &p.oneWayMode
-	b.clockOffsetTheta = p.clockOffsetTheta
 	p.backends = append(p.backends, b)
 	return b
 }
@@ -1534,7 +1519,6 @@ type Client struct {
 	fecSaltKey       string // fecDec 绑定的盐（会话重建判据）
 	txPort           *AsyncPort
 	rttProbe         *rttProbeScheduler    // 跨路径 RTT 探针（握手协商后启用）
-	clockOffset      *clockOffsetScheduler // 双向时钟偏移探针（握手协商后启用）
 	rxReorder        *ReorderBuffer
 	rxWorker         *rxSessionWorker
 	fecDec           *fecDecoder
@@ -2402,7 +2386,7 @@ type connSnapshot struct {
 // dispatchRxControlFrame 会话级控制平面分流：共享核心见 dispatchControlFrame
 // （rx_control.go，含"为什么前置分流"的架构注释）。
 func (c *Client) dispatchRxControlFrame(frame []byte, connIndex int) bool {
-	return dispatchControlFrame(frame, connIndex, c.rttProbe, c.clockOffset, c)
+	return dispatchControlFrame(frame, connIndex, c.rttProbe, c)
 }
 
 // applyPeerActiveBitmap 实现 peerBitmapSink：按本端 conns 表的槽位编号刷新
@@ -2713,7 +2697,6 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 		BrutalConns:     lv.connsCount,
 		BrutalConnIndex: connIndex,
 		RTTProbe:        true, // 声明支持跨路径 RTT 探针；服务端同意后才启用
-		ClockOffset:     false, // v7 不再发送路径对称性假设的四时间戳时钟探针
 		Encrypt:         lv.encrypt,
 		EncAlgo: func() int {
 			if lv.encrypt {
