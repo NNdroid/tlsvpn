@@ -25,7 +25,7 @@ type peerBitmapSink interface {
 // 返回 true = 帧已被认领并消费完毕（调用方归还缓冲即可）；false = 无匹配处理
 // 器（含 kind 匹配但载荷畸形、或对应控制平面未协商），调用方必须交 FEC 门控
 // 按协议违规断链——绝不能静默吞掉，否则协议混乱不可见。
-func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, clock *clockOffsetScheduler, sink peerBitmapSink) bool {
+func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, sink peerBitmapSink) bool {
 	if len(frame) == 0 {
 		return false
 	}
