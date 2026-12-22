@@ -3156,8 +3156,6 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
 				case controlKindMeasurementReply:
 					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
-				case controlKindClockProbe:
-					patchClockOffsetSendTS(sendBuffer, time.Now())
 				}
 			}
 			refreshWriteDeadline()
