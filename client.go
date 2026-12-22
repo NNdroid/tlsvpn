@@ -497,7 +497,6 @@ func (p *AsyncPort) RegisterOwnedBackend(ch chan *VPNFrameBatch, rttCache *uint3
 	defer p.backendsMu.Unlock()
 	b := &Backend{ownedCh: ch, rttCache: rttCache, connIndex: connIndex}
 	b.oneWayModePtr = &p.oneWayMode
-	b.clockOffsetTheta = p.clockOffsetTheta
 	p.backends = append(p.backends, b)
 	return b
 }
