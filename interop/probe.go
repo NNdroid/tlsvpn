@@ -72,7 +72,6 @@ type handshakeResp struct {
 	FEC             bool            `json:"fec,omitempty"`
 	FecGroup        int             `json:"fec_group,omitempty"`
 	RTTProbe        bool            `json:"rtt_probe,omitempty"`
-	ClockOffset     bool            `json:"clock_offset,omitempty"`
 	Encrypt         bool            `json:"encrypt,omitempty"`
 	EncAlgo         int             `json:"enc_algo,omitempty"`
 	EncSalt         string          `json:"enc_salt,omitempty"`
