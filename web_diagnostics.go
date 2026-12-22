@@ -117,14 +117,6 @@ func (h *diagnosticHistory) record(s WebStats) {
 		if scheduler.RetOneWayUS > 0 {
 			m["ret"] = diagnosticValue(float64(scheduler.RetOneWayUS) / 1000)
 		}
-		// 时钟偏移 θ 与不确定度 U（ns→ms）。θ>0 表本端时钟超前对端。0=未收敛。
-		// 纯观测值：θ 不参与单向时延分解（绝对分解欠定），只作两端时钟偏移参考。
-		// U 暴露供置信度判断——单程时延测量精度受时钟同步误差约束。
-		if scheduler.ClockOffsetConverged {
-			m["clk_sync"] = diagnosticValue(1)
-			m["clk_off"] = diagnosticValue(float64(scheduler.ClockOffsetNS) / 1_000_000)
-			m["clk_unc"] = diagnosticValue(float64(scheduler.ClockOffsetUncUS) / 1000)
-		}
 		p.Conns = append(p.Conns, diagnosticConn{ID: id, Client: client, Label: label, Metrics: m})
 		next[id] = current
 	}
