@@ -98,7 +98,7 @@ func TestSendRespPropagatesWriteFailure(t *testing.T) {
 	err := (&Server{}).sendResp(failingHandshakeWriter{}, bytes.Repeat([]byte{0x42}, pskProofLen), true, "OK", "cid", "sid",
 		"10.8.0.0/24", "fd00::/80",
 		false, 0, 0,
-		false, 0, encAlgoNone, "", "", "", false, false, false, 2, 1, nil)
+		false, 0, encAlgoNone, "", "", "", false, false, 2, 1, nil)
 	if err == nil {
 		t.Fatal("sendResp swallowed the handshake response write failure")
 	}
