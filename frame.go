@@ -642,8 +642,8 @@ type HandshakeReq struct {
 	BrutalConnIndex int    `json:"brutal_conn_index,omitempty"`
 	FEC             bool   `json:"fec,omitempty"`
 	FecGroup        int    `json:"fec_group,omitempty"`
-	// RTTProbe：本端支持跨路径 RTT 探针（方案A，去程/回程单向选路）。
-	// 仅当两端都声明支持时启用；旧端收不到 0x03/0x04 控制帧，不破坏兼容。
+	// RTTProbe：本端支持 v7 跨路径配对测量探针（0x08/0x09，单调时钟）。
+	// 仅当两端都声明支持时启用。
 	RTTProbe bool `json:"rtt_probe,omitempty"`
 	Encrypt     bool `json:"encrypt,omitempty"`
 	// EncAlgo：本端声明的内层加密算法（none / AES-256-GCM / AES-128-GCM / ChaCha20-Poly1305 / XChaCha20-Poly1305）。
