@@ -331,7 +331,7 @@ func (s *rttProbeScheduler) resetTimer() {
 	}
 	// 排空可能已到期的旧值：kick 分支在定时器未触发时到来，若 issueRound 处理
 	// 期间定时器已到期，旧到期值滞留 channel buffer，Reset 不会移除它——下一轮
-	// select 会立刻收到并多打一轮探针（与 clockOffsetScheduler.resetTimer 同纪律）。
+	// select 会立刻收到并多打一轮探针；这里显式排空旧到期事件。
 	select {
 	case <-s.timer.C:
 	default:
@@ -610,7 +610,7 @@ func (s *rttProbeScheduler) updateRecent(src, dst uint32, sampleNS uint64) {
 	prev := s.recent[key]
 	if n == 1 || prev == 0 {
 		// 首样本只建立基线不产出 typical：单个样本可能是离群值，等第二个样本
-		// 校准后才让 recent 参与排名（与 clockOffsetMinSamples 同思路）。
+		// 校准后才让 recent 参与排名，避免单个离群样本主导路径排序。
 		s.recent[key] = sampleNS
 		s.recentDev[key] = 0
 		return
@@ -687,9 +687,9 @@ func (s *rttProbeScheduler) recomputeAll() {
 
 	// 相对时延分解：decay[(i,ref)]=F_i+B_ref 中 B_ref 是公共常数，在去程选路的
 	// argmin 里抵消；decay[(ref,i)]=F_ref+B_i 中 F_ref 同理。不假设任何连接对称
-	// 或相互相等，绝对单程不对称（去直回绕）免疫。θ 探针（0x05/0x06）仅作两端
-	// 时钟偏移的观测展示，不参与分解——绝对分解欠定（2N 方程对 2N+1 未知数），
-	// 强行代入会产生 259/5 这类物理不可能的伪值。
+	// 或相互相等，因此对去程/回程路径不对称保持有效。v7 不做跨主机时钟偏移
+	// 校准，也不声称得到绝对单向时延；配对探针只计算固定时钟偏移可抵消的
+	// 方向时延变化量。
 	//
 	// 双路发布：原始有符号相对量（可负）供选路，δ 抬升非负副本供面板显示。
 	// δ 只进显示——选路回退链（min_rtt/2、SRTT/2）不带 δ，混排时不抵消会
