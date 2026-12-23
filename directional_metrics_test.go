@@ -194,6 +194,18 @@ func TestDirectionalTrackersIgnoreStaleEpochAfterRollover(t *testing.T) {
 	if _, ok := variation.observe(1, 2, 1_000_000_005, 1_000_000_015); !ok {
 		t.Fatal("current epoch baseline was lost after stale frame")
 	}
+	// A restarted peer may choose an unrelated random session epoch; accept it,
+	// then continue rejecting frames from the just-retired session.
+	tr.observe(0x87654321, 1, now.Add(2*time.Second))
+	sessionSnapshot := tr.stats
+	tr.observe(1, 3, now.Add(2*time.Second+time.Millisecond))
+	if tr.stats != sessionSnapshot {
+		t.Fatalf("retired session epoch rewound sequence tracker: before=%+v after=%+v", sessionSnapshot, tr.stats)
+	}
+	variation.observe(0x87654321, 1, 20, 30)
+	if _, ok := variation.observe(1, 3, 40, 50); ok || variation.last.epoch != 0x87654321 {
+		t.Fatalf("retired session epoch rewound variation tracker: %+v", variation)
+	}
 }
 
 func TestSchedulerSnapshotPublishesDirectionalTelemetry(t *testing.T) {
