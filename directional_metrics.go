@@ -89,7 +89,7 @@ func newDirectionalSequenceTracker() directionalSequenceTracker {
 	}
 }
 
-func (t *directionalSequenceTracker) reset(epoch uint32) {
+// directionalEpochIsNewer uses serial-number arithmetic. Epochs advance by one on sequence wrap.\nfunc directionalEpochIsNewer(candidate, current uint32) bool {\n\treturn int32(candidate-current) > 0\n}\n\nfunc (t *directionalSequenceTracker) reset(epoch uint32) {
 	t.epoch = epoch
 	t.highest = 0
 	t.overflowGaps = nil
@@ -104,9 +104,7 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 	if epoch == 0 || sequence == 0 {
 		return
 	}
-	if t.epoch != epoch {
-		t.reset(epoch)
-	}
+	if t.epoch == 0 || directionalEpochIsNewer(epoch, t.epoch) {\n\t\tt.reset(epoch)\n\t} else if epoch != t.epoch {\n\t\treturn // stale frame from a retired epoch\n\t}
 	if _, ok := t.seen[sequence]; ok {
 		t.stats.Duplicates++
 		return
@@ -234,12 +232,7 @@ func (t *directionalVariationTracker) observe(epoch, sequence uint32, sendNS, re
 	current := directionalVariationSample{
 		epoch: epoch, sequence: sequence, sendNS: sendNS, recvNS: recvNS,
 	}
-	if !t.hasLast || t.last.epoch != epoch {
-		t.last = current
-		t.hasLast = true
-		t.count, t.lastNS, t.ewmaNS = 0, 0, 0
-		return 0, false
-	}
+	if !t.hasLast {\n\t\tt.last = current\n\t\tt.hasLast = true\n\t\treturn 0, false\n\t}\n\tif t.last.epoch != epoch {\n\t\tif !directionalEpochIsNewer(epoch, t.last.epoch) {\n\t\t\treturn 0, false // stale epoch must not replace the current baseline\n\t\t}\n\t\tt.last = current\n\t\tt.count, t.lastNS, t.ewmaNS = 0, 0, 0\n\t\treturn 0, false\n\t}
 	if sequence <= t.last.sequence {
 		return 0, false
 	}
