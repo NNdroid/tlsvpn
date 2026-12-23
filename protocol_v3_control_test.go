@@ -73,7 +73,7 @@ func TestProtocolV3DecoderRejectsUnknownOrMalformedControls(t *testing.T) {
 	if err := d.OnControl([]byte{0x7f, 1, 2, 3}); err == nil {
 		t.Fatal("unknown typed control was silently ignored")
 	}
-	for _, retired := range []byte{controlKindRttProbe, controlKindRttReply, controlKindClockProbe, controlKindClockReply} {
+	for _, retired := range []byte{0x03, 0x04, 0x05, 0x06} {
 		if err := d.OnControl([]byte{retired}); err == nil {
 			t.Fatalf("retired v6 control kind 0x%02x was silently consumed by FEC", retired)
 		}
