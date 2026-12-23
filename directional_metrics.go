@@ -7,6 +7,7 @@ import (
 )
 
 const (
+	directionalRetiredEpochHistory = 64
 	directionalReorderDeadline = 2 * time.Second
 	directionalSequenceHistory = uint32(4096)
 )
@@ -75,6 +76,9 @@ type directionalOverflowGap struct {
 
 type directionalSequenceTracker struct {
 	epoch        uint32
+	retiredEpochs [directionalRetiredEpochHistory]uint32
+	retiredCount int
+	retiredNext int
 	highest      uint32
 	seen         map[uint32]struct{}
 	missing      map[uint32]time.Time
@@ -89,7 +93,18 @@ func newDirectionalSequenceTracker() directionalSequenceTracker {
 	}
 }
 
-// directionalEpochIsNewer uses serial-number arithmetic. Epochs advance by one on sequence wrap.\nfunc directionalEpochIsNewer(candidate, current uint32) bool {\n\treturn int32(candidate-current) > 0\n}\n\nfunc (t *directionalSequenceTracker) reset(epoch uint32) {
+func (t *directionalSequenceTracker) hasRetiredEpoch(epoch uint32) bool {
+	for i := 0; i < t.retiredCount; i++ { if t.retiredEpochs[i] == epoch { return true } }
+	return false
+}
+func (t *directionalSequenceTracker) rememberRetiredEpoch(epoch uint32) {
+	if epoch == 0 { return }
+	t.retiredEpochs[t.retiredNext] = epoch
+	t.retiredNext = (t.retiredNext + 1) % directionalRetiredEpochHistory
+	if t.retiredCount < directionalRetiredEpochHistory { t.retiredCount++ }
+}
+func (t *directionalSequenceTracker) reset(epoch uint32) {
+	t.rememberRetiredEpoch(t.epoch)
 	t.epoch = epoch
 	t.highest = 0
 	t.overflowGaps = nil
@@ -104,7 +119,12 @@ func (t *directionalSequenceTracker) observe(epoch, sequence uint32, now time.Ti
 	if epoch == 0 || sequence == 0 {
 		return
 	}
-	if t.epoch == 0 || directionalEpochIsNewer(epoch, t.epoch) {\n\t\tt.reset(epoch)\n\t} else if epoch != t.epoch {\n\t\treturn // stale frame from a retired epoch\n\t}
+	if t.epoch == 0 {
+		t.reset(epoch)
+	} else if t.epoch != epoch {
+		if t.hasRetiredEpoch(epoch) { return }
+		t.reset(epoch)
+	}
 	if _, ok := t.seen[sequence]; ok {
 		t.stats.Duplicates++
 		return
@@ -220,11 +240,24 @@ type directionalVariationSample struct {
 type directionalVariationTracker struct {
 	last    directionalVariationSample
 	hasLast bool
+	retiredEpochs [directionalRetiredEpochHistory]uint32
+	retiredCount int
+	retiredNext int
 	count   uint64
 	lastNS  int64
 	ewmaNS  int64
 }
 
+func (t *directionalVariationTracker) hasRetiredEpoch(epoch uint32) bool {
+	for i := 0; i < t.retiredCount; i++ { if t.retiredEpochs[i] == epoch { return true } }
+	return false
+}
+func (t *directionalVariationTracker) rememberRetiredEpoch(epoch uint32) {
+	if epoch == 0 { return }
+	t.retiredEpochs[t.retiredNext] = epoch
+	t.retiredNext = (t.retiredNext + 1) % directionalRetiredEpochHistory
+	if t.retiredCount < directionalRetiredEpochHistory { t.retiredCount++ }
+}
 func (t *directionalVariationTracker) observe(epoch, sequence uint32, sendNS, recvNS uint64) (int64, bool) {
 	if epoch == 0 || sequence == 0 || sendNS == 0 || recvNS == 0 {
 		return 0, false
@@ -232,7 +265,18 @@ func (t *directionalVariationTracker) observe(epoch, sequence uint32, sendNS, re
 	current := directionalVariationSample{
 		epoch: epoch, sequence: sequence, sendNS: sendNS, recvNS: recvNS,
 	}
-	if !t.hasLast {\n\t\tt.last = current\n\t\tt.hasLast = true\n\t\treturn 0, false\n\t}\n\tif t.last.epoch != epoch {\n\t\tif !directionalEpochIsNewer(epoch, t.last.epoch) {\n\t\t\treturn 0, false // stale epoch must not replace the current baseline\n\t\t}\n\t\tt.last = current\n\t\tt.count, t.lastNS, t.ewmaNS = 0, 0, 0\n\t\treturn 0, false\n\t}
+	if !t.hasLast {
+		t.last = current
+		t.hasLast = true
+		return 0, false
+	}
+	if t.last.epoch != epoch {
+		if t.hasRetiredEpoch(epoch) { return 0, false }
+		t.rememberRetiredEpoch(t.last.epoch)
+		t.last = current
+		t.count, t.lastNS, t.ewmaNS = 0, 0, 0
+		return 0, false
+	}
 	if sequence <= t.last.sequence {
 		return 0, false
 	}
