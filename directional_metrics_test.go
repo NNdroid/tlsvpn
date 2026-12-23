@@ -165,32 +165,33 @@ func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 	}
 }
 
-func TestDirectionalTrackersIgnoreStaleEpochAfterRollover(t *testing.T) {\n\tif !directionalEpochIsNewer(1, ^uint32(0)) || directionalEpochIsNewer(^uint32(0), 1) {\n\t\tt.Fatal("epoch serial arithmetic failed across uint32 wrap")\n\t}\n	tr := newDirectionalSequenceTracker()
+func TestDirectionalTrackersIgnoreStaleEpochAfterRollover(t *testing.T) {
+	tr := newDirectionalSequenceTracker()
 	now := time.Now()
-	tr.observe(10, 1, now)
-	tr.observe(10, 3, now)
-	tr.observe(11, 1, now.Add(time.Second))
+	tr.observe(^uint32(0), 1, now)
+	tr.observe(^uint32(0), 3, now)
+	tr.observe(1, 1, now.Add(time.Second))
 	before := tr.stats
-	tr.observe(10, 2, now.Add(time.Second+time.Millisecond))
+	tr.observe(^uint32(0), 2, now.Add(time.Second+time.Millisecond))
 	if tr.stats != before {
 		t.Fatalf("stale epoch rewound sequence tracker: before=%+v after=%+v", before, tr.stats)
 	}
-	tr.observe(11, 2, now.Add(time.Second+2*time.Millisecond))
+	tr.observe(1, 2, now.Add(time.Second+2*time.Millisecond))
 	if tr.stats.Received != 2 {
 		t.Fatalf("current epoch did not continue: %+v", tr.stats)
 	}
 
 	var variation directionalVariationTracker
-	variation.observe(10, 1, 100, 200)
-	variation.observe(10, 2, 1_000_000_100, 1_000_000_200)
-	variation.observe(11, 1, 5, 5)
-	if _, ok := variation.observe(10, 3, 10, 10); ok {
+	variation.observe(^uint32(0), 1, 100, 200)
+	variation.observe(^uint32(0), 2, 1_000_000_100, 1_000_000_200)
+	variation.observe(1, 1, 5, 5)
+	if _, ok := variation.observe(^uint32(0), 3, 10, 10); ok {
 		t.Fatal("stale epoch unexpectedly produced a variation sample")
 	}
-	if variation.last.epoch != 11 || variation.count != 0 {
+	if variation.last.epoch != 1 || variation.count != 0 {
 		t.Fatalf("stale epoch rewound variation tracker: %+v", variation)
 	}
-	if _, ok := variation.observe(11, 2, 1_000_000_005, 1_000_000_015); !ok {
+	if _, ok := variation.observe(1, 2, 1_000_000_005, 1_000_000_015); !ok {
 		t.Fatal("current epoch baseline was lost after stale frame")
 	}
 }
