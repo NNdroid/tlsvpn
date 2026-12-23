@@ -165,8 +165,7 @@ func TestDirectionalVariationTrackerIgnoresReorderAndResetsEpoch(t *testing.T) {
 	}
 }
 
-func TestDirectionalTrackersIgnoreStaleEpochAfterRollover(t *testing.T) {
-	tr := newDirectionalSequenceTracker()
+func TestDirectionalTrackersIgnoreStaleEpochAfterRollover(t *testing.T) {\n\tif !directionalEpochIsNewer(1, ^uint32(0)) || directionalEpochIsNewer(^uint32(0), 1) {\n\t\tt.Fatal("epoch serial arithmetic failed across uint32 wrap")\n\t}\n	tr := newDirectionalSequenceTracker()
 	now := time.Now()
 	tr.observe(10, 1, now)
 	tr.observe(10, 3, now)
