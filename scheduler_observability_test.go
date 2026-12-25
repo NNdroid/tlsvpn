@@ -272,6 +272,9 @@ func TestSchedConnJSONObservabilityFields(t *testing.T) {
 	b8.retCongestUS.Store(28_000)
 	b8.schedEnvRetWindowUS.Store(20_000)
 	b8.schedFlags.Store(schedFlagRttMode)
+	b9 := testAdaptiveBackend(10_000)
+	b9.probeRequestEnqueueRejects.Store(7)
+	b9.probeReplyEnqueueRejects.Store(11)
 
 	cases := []struct {
 		name string
@@ -294,6 +297,8 @@ func TestSchedConnJSONObservabilityFields(t *testing.T) {
 		{"ret_congest", schedulerSnapshot(b8), `"ret_congest_us":28000`},
 		{"ret_window", schedulerSnapshot(b8), `"group_ret_window_us":20000`},
 		{"rtt_mode", schedulerSnapshot(b8), `"rtt_mode":true`},
+		{"probe_request_enqueue_rejects", schedulerSnapshot(b9), `"probe_request_enqueue_rejects":7`},
+		{"probe_reply_enqueue_rejects", schedulerSnapshot(b9), `"probe_reply_enqueue_rejects":11`},
 	}
 	for _, tc := range cases {
 		out, err := json.Marshal(tc.snap)

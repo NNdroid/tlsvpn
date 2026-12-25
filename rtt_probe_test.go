@@ -759,3 +759,36 @@ func TestRttProbeBurstOnKick(t *testing.T) {
 		t.Fatalf("probes lost below generation-set lower bound: queued=%d", queued)
 	}
 }
+
+
+func TestRttProbeQueueRejectsAreCountedSeparately(t *testing.T) {
+	b := &Backend{probeCh: make(chan []byte, 1)}
+	b.probeCh <- []byte{0} // force non-blocking enqueue rejection
+	s := &rttProbeScheduler{
+		resolveConn: func(int) *Backend { return b },
+		activeConns: func() []int { return []int{0} },
+		pending: make(map[uint32]pendingProbe),
+		epoch: 1,
+		inboundSeq: newDirectionalSequenceTracker(),
+		inboundVariation: make(map[int]*directionalVariationTracker),
+	}
+
+	s.emitProbe(0, 0)
+	if got := b.probeRequestEnqueueRejects.Load(); got != 1 {
+		t.Fatalf("request enqueue rejects=%d want=1", got)
+	}
+	if got := s.inboundSeq.stats.Lost; got != 0 {
+		t.Fatalf("local request queue rejection polluted network loss: lost=%d", got)
+	}
+
+	s.respond(rttProbeFrame{
+		epoch: 1, nonce: 1, replyOn: 0, sendTS: 1,
+		srcConn: 0, recvAt: time.Now(),
+	})
+	if got := b.probeReplyEnqueueRejects.Load(); got != 1 {
+		t.Fatalf("reply enqueue rejects=%d want=1", got)
+	}
+	if got := s.inboundSeq.stats.Lost; got != 0 {
+		t.Fatalf("local reply queue rejection polluted network loss: lost=%d", got)
+	}
+}

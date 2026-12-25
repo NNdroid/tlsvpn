@@ -446,7 +446,8 @@ func (s *rttProbeScheduler) emitProbe(srcConn, replyOn int) {
 	select {
 	case b.probeCh <- payload:
 	default:
-		// 通道满：放弃本次探针，移除 pending。
+		// Local queue pressure, not a network loss event.
+		b.probeRequestEnqueueRejects.Add(1)
 		delete(s.pending, nonce)
 	}
 }
@@ -511,6 +512,8 @@ func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
 	select {
 	case b.probeCh <- payload:
 	default:
+		// Local queue pressure, not a network loss event.
+		b.probeReplyEnqueueRejects.Add(1)
 	}
 }
 

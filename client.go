@@ -54,6 +54,9 @@ type Backend struct {
 	// case 处理，用 appendPaddedFrame 桶填充写出以消除流量特征）。0x07
 	// active-paths 帧同路投递。
 	probeCh chan []byte
+	// Local bounded-queue admission failures; these are not network packet loss.
+	probeRequestEnqueueRejects atomic.Uint64
+	probeReplyEnqueueRejects   atomic.Uint64
 	// connIndex 双端同步的握手槽位编号（RegisterOwnedBackend 传入）；-1=无槽位
 	// 语义（本机 TAP），不参与对端活跃位图。
 	connIndex int

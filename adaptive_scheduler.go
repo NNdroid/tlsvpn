@@ -253,6 +253,9 @@ type schedulerConnJSON struct {
 	// 路径疑似黑洞，选路层已按 probeTimeoutPenaltyUS 施加罚时（体现在
 	// rank_key_us 抬升）。仅观测，不在 TLSVPN 线上。
 	ProbeTimeoutStreak uint32 `json:"probe_timeout_streak,omitempty"`
+	// Local probe queue admission failures, kept separate from directional network loss.
+	ProbeRequestEnqueueRejects uint64 `json:"probe_request_enqueue_rejects,omitempty"`
+	ProbeReplyEnqueueRejects   uint64 `json:"probe_reply_enqueue_rejects,omitempty"`
 	// ProbeAtMs 最近一次发布 fwd/ret 的 unix 毫秒；0=尚未收敛。面板据此显示
 	// "上次计算时间"。仅观测，不在 TLSVPN 线上。
 	ProbeAtMs uint64 `json:"probe_at_ms,omitempty"`
@@ -457,7 +460,9 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 		ProbeAtMs:          b.probeUpdatedAt.Load(),
 		AbsoluteOneWayDelayAvailable: false,
 		ClockCalibrationState:        "unavailable",
-		ProbeTimeoutStreak: b.probeTimeoutStreak.Load(),
+		ProbeTimeoutStreak:          b.probeTimeoutStreak.Load(),
+		ProbeRequestEnqueueRejects: b.probeRequestEnqueueRejects.Load(),
+		ProbeReplyEnqueueRejects:   b.probeReplyEnqueueRejects.Load(),
 		TxDelayVariationNS:           b.txDelayVariationNS.Load(),
 		TxDelayVariationEWMANS:       b.txDelayVariationEWMANS.Load(),
 		TxDelayVariationSamples:      b.txDelayVariationSamples.Load(),
