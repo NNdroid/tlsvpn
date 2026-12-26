@@ -297,7 +297,7 @@ func (rb *ReorderBuffer) insertLocked(seq uint32, frame []byte) bool {
 	if seq == rb.expectedSeq {
 		return rb.drainLocked()
 	}
-	return rb.refreshGapLocked(time.Now())
+	return rb.refreshGapLocked()
 }
 
 // growWindowLocked 把 ring 扩到足以容纳 requiredDistance 的 2 次幂。
@@ -363,17 +363,18 @@ func (rb *ReorderBuffer) drainLocked() bool {
 		rb.buffered--
 		rb.expectedSeq++
 	}
-	startedGap := rb.refreshGapLocked(time.Now())
+	startedGap := rb.refreshGapLocked()
 	return hadGap || startedGap
 }
 
 // refreshGapLocked 只在缓冲区里确实存在未来帧时建立缺口计时。单纯空闲不算
 // 缺口，否则心跳间隔会污染超时状态。返回值表示应唤醒定时协程重算 deadline。
-func (rb *ReorderBuffer) refreshGapLocked(now time.Time) bool {
+// 仅在确实出现新缺口时才读取 time.Now()，消除稳态有序批次上的无效时钟调用。
+func (rb *ReorderBuffer) refreshGapLocked() bool {
 	hasGap := rb.buffered > 0 && rb.expectedSeq != 0 && rb.ring[rb.expectedSeq&rb.windowMask] == nil
 	if hasGap {
 		if rb.gapSince.IsZero() {
-			rb.gapSince = now
+			rb.gapSince = time.Now()
 			rb.gapEvents.Add(1)
 			return true
 		}
