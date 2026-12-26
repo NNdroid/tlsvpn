@@ -172,8 +172,10 @@
   }
   function updateNearVisibility(){root.querySelectorAll('[data-fec-near]').forEach(el=>{el.style.display=fec.value==='near'?'':'none';});}
   function updateGateVisibility(){root.querySelectorAll('[data-sched-fwd]').forEach(el=>{el.style.display=gate.value==='fwd'?'':'none';});}
+  let formDirty=false;
   function fromEditor(){
     const cfg=parseEditor();if(!cfg)return false;
+    formDirty=false;
     // 六字段在 Config 顶层（全局，client 上行 / server 下行共用）。
     const av=cfg.routing_algo;
     if(av&&optionValue(algo,av))algo.value=String(av);
@@ -235,9 +237,11 @@
       }
     }
     editor.value=JSON.stringify(cfg,null,2);
+    if(syncDom)formDirty=false;
     return true;
   }
 
+  root.addEventListener('input',()=>{formDirty=true;});
   root.addEventListener('change',ev=>{
     if(ev.target===fec)updateNearVisibility();
     if(ev.target===gate)updateGateVisibility();
@@ -259,7 +263,7 @@
   // 保存（无论是否热应用）后都回填 fromEditor：仅保存时编辑器保留用户输入值，
   // 下拉/输入框须与之对齐，否则设置页内部（渲染 vs JSON）就分裂。此前只在
   // apply=true 时回填，仅保存后下拉框停在旧值。
-  if(typeof originalSave==='function')window.saveConfig=async function(){toEditor(false);const r=await originalSave.apply(this,arguments);setTimeout(fromEditor,0);return r;};
+  if(typeof originalSave==='function')window.saveConfig=async function(){toEditor(formDirty);const r=await originalSave.apply(this,arguments);setTimeout(fromEditor,0);return r;};
 
   // 兜底：loadConfig / 保存回写对 editor.value 是 programmatic 赋值（不触发
   // input），且 window.loadConfig 被多个后续脚本（mcp-settings/mcp-examples）

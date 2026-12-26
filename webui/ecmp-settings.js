@@ -190,8 +190,10 @@
     root.querySelectorAll('[data-ecmp-redial]').forEach(n=>{n.style.display=rOn?'':'none';});
   }
   function valOr(obj,key){return obj&&obj[key]!=null?String(obj[key]):String(DEFAULTS[key]);}
+  let formDirty=false;
   function fromEditor(){
     const cfg=parseEditor();if(!cfg)return false;
+    formDirty=false;
     const isClient=cfg.mode==='client';
     const e=(cfg.client&&cfg.client.ecmp)||null;
     el.enabled.checked=!!(e&&e.enabled);
@@ -243,9 +245,11 @@
       auto_redial_cooldown_sec:readInt(el.redialCooldown,DEFAULTS.auto_redial_cooldown_sec),
     };
     editor.value=JSON.stringify(cfg,null,2);
+    if(syncDom)formDirty=false;
     return true;
   }
 
+  root.addEventListener('input',()=>{formDirty=true;});
   root.addEventListener('change',ev=>{
     if(ev.target===el.enabled||ev.target===el.autoRedial)updateVisibility(true);
     toEditor(true);
@@ -256,7 +260,7 @@
   const originalLoad=window.loadConfig;
   if(typeof originalLoad==='function')window.loadConfig=async function(){const r=await originalLoad.apply(this,arguments);fromEditor();return r;};
   const originalSave=window.saveConfig;
-  if(typeof originalSave==='function')window.saveConfig=async function(){toEditor(false);const r=await originalSave.apply(this,arguments);setTimeout(fromEditor,0);return r;};
+  if(typeof originalSave==='function')window.saveConfig=async function(){toEditor(formDirty);const r=await originalSave.apply(this,arguments);setTimeout(fromEditor,0);return r;};
 
   let lastEditorValue=editor.value;
   setInterval(function(){if(editor.value!==lastEditorValue){lastEditorValue=editor.value;fromEditor();}},400);

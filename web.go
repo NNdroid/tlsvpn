@@ -108,7 +108,13 @@ func (w *WebManager) currentSpecs() []listenSpec {
 }
 
 func cfgStamp(cfg *Config) string {
-	return strings.Join([]string{cfg.Web.Bind, cfg.Web.Cert, cfg.Web.Key, strconv.Itoa(webPort(cfg.Web.Addr))}, "##")
+	host := ""
+	if cfg.Web.Bind != "tunnel" {
+		if h, _, err := net.SplitHostPort(cfg.Web.Addr); err == nil {
+			host = strings.Trim(h, "[]")
+		}
+	}
+	return strings.Join([]string{cfg.Web.Bind, cfg.Web.Cert, cfg.Web.Key, host, strconv.Itoa(webPort(cfg.Web.Addr))}, "##")
 }
 
 func (w *WebManager) Run() {

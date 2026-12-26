@@ -1186,6 +1186,12 @@ func (s *Server) NeedsRestart(cfg *Config) []string {
 	if o.EncAlgo != cfg.EncAlgo {
 		out = append(out, "enc_algo")
 	}
+	if o.MinEnc != cfg.MinEnc {
+		out = append(out, "min_enc")
+	}
+	if o.Addr != cfg.Addr {
+		out = append(out, "addr")
+	}
 	if o.Client.Conns != cfg.Client.Conns {
 		out = append(out, "client.conns")
 	}
