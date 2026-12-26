@@ -465,9 +465,12 @@ func (rb *ReorderBuffer) outputBatch(batch *reorderBatch) {
 		for i := 0; i < batch.n; i++ {
 			frame := batch.frames[i]
 			if rb.outFunc != nil && len(frame) > 0 {
-				started := time.Now()
-				rb.outFunc(frame)
+				var started time.Time
 				if rxDiagEnabled() {
+					started = time.Now()
+				}
+				rb.outFunc(frame)
+				if !started.IsZero() {
 					if elapsed := time.Since(started); elapsed >= 50*time.Millisecond {
 						stdlog.Printf("[rx-diag] reorder output callback blocked=%s frame_bytes=%d", elapsed, len(frame))
 					}

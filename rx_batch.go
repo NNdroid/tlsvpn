@@ -24,7 +24,9 @@ type rxSessionBatch struct {
 
 func newRXSessionBatch() any { return new(rxSessionBatch) }
 
-func rxDiagEnabled() bool { return os.Getenv("TLSVPN_RX_DIAG") == "1" }
+var rxDiagFlag = os.Getenv("TLSVPN_RX_DIAG") == "1"
+
+func rxDiagEnabled() bool { return rxDiagFlag }
 
 var rxSessionBatchPool = sync.Pool{New: newRXSessionBatch}
 
@@ -348,14 +350,16 @@ func (p *rxBatchProducer) Flush() {
 		putRXSessionBatch(b)
 		return
 	}
+	var started time.Time
 	if rxDiagEnabled() {
-		b.queuedAt = time.Now()
+		now := time.Now()
+		b.queuedAt = now
+		started = now
 	}
-	started := time.Now()
 	if !p.worker.enqueue(rxSessionWork{batch: b}) {
 		freeRXSessionBatch(b)
 	}
-	if rxDiagEnabled() {
+	if !started.IsZero() {
 		if blocked := time.Since(started); blocked >= 50*time.Millisecond {
 			stdlog.Printf("[rx-diag] session actor enqueue blocked=%s queued=%d/%d", blocked, len(p.worker.queue), cap(p.worker.queue))
 		}
