@@ -41,6 +41,11 @@ func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, s
 			rtt.onFrame(frame, connIndex)
 			return true
 		}
+	case controlKindAbsOwdProbe, controlKindAbsOwdReply:
+		if rtt != nil && rtt.absOwdEnabled.Load() && isAbsOwdFrame(frame) {
+			rtt.onAbsOwdFrame(frame, connIndex)
+			return true
+		}
 	case controlKindRttProbe, controlKindRttReply:
 		// v7 不再发出 v6 RTT 探针；旧 kind 不作为兼容路径接受。
 		return false

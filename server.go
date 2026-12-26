@@ -1809,6 +1809,9 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 		if req.RTTProbe && session.rttProbe != nil {
 			session.rttProbe.enable()
 		}
+		if srvCfg := s.cfg.Load(); req.AbsOWD && srvCfg != nil && srvCfg.ClockSync && session.rttProbe != nil {
+			session.rttProbe.enableAbsOwd(effectiveAbsOwdMaxErrUS(req.AbsOWDMaxErrUS, uint32(srvCfg.ClockMaxErrorUS)))
+		}
 
 		log.Infof("[%s] 🔗 existing session gained a new physical connection (active connections: %d)", clientID, session.ActiveConns)
 	} else {
@@ -1892,6 +1895,9 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 		session.rttProbe.start()
 		if req.RTTProbe {
 			session.rttProbe.enable()
+		}
+		if req.AbsOWD && s.cfg.Load() != nil && s.cfg.Load().ClockSync {
+			session.rttProbe.enableAbsOwd(effectiveAbsOwdMaxErrUS(req.AbsOWDMaxErrUS, uint32(s.cfg.Load().ClockMaxErrorUS)))
 		}
 		// 解析失败则保持零值；归属校验对 MAC 为空的会话放行（见 validateSrcMAC）
 		session.macBin, _ = parseMACKey(req.MAC)
@@ -2050,9 +2056,15 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 	// 优化，不应阻塞/拖死客户端等待握手响应。给响应写入本身也加明确超时。
 	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	serverExporter := tlsExporterFromConnLabel(conn, serverProofLabel)
+	absOwdAgree := false
+	var absOwdMaxErr uint32
+	if srvCfg := s.cfg.Load(); srvCfg != nil && req.AbsOWD && srvCfg.ClockSync {
+		absOwdAgree = true
+		absOwdMaxErr = effectiveAbsOwdMaxErrUS(req.AbsOWDMaxErrUS, uint32(srvCfg.ClockMaxErrorUS))
+	}
 	respErr := s.sendResp(conn, serverExporter, true, "OK", clientID, sessionID, v4cidr, v6cidr,
 		groupOffer, clientTxRate, serverTxRate,
-		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
+		req.FEC, uint32(fecEncK), encAlgo, encSalt, encSalt2, resumeToken, sessionEncrypt, req.RTTProbe, absOwdAgree, absOwdMaxErr, protocolVersion, sessionEpoch, tlsInfo, padRecordLimit)
 	conn.SetWriteDeadline(time.Time{})
 	if respErr != nil {
 		log.Debugf("[%s] failed to send handshake response: %v", clientID, respErr)
@@ -2211,6 +2223,10 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
 				case controlKindMeasurementReply:
 					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindAbsOwdProbe:
+					patchAbsOwdSendWallTS(sendBuffer, uint64(time.Now().UnixNano()))
+				case controlKindAbsOwdReply:
+					patchAbsOwdReplyWallTS(sendBuffer, uint64(time.Now().UnixNano()))
 				}
 			}
 			refreshWriteDeadline()
@@ -2652,7 +2668,7 @@ func handshakeEncSalts(encAlgo int, saltA, saltB [encSaltSize]byte) (string, str
 
 func (s *Server) sendResp(w io.Writer, exporter []byte, ok bool, msg, clientID, sessionID, v4cidr, v6cidr string,
 	brutalGroups bool, cliTotalTx, srvTotalTx uint64,
-	fec bool, fecGroup uint32, encAlgo int, encSalt, encSalt2, sessionToken string, encrypt bool, rttProbe bool, protocolVersion int, epoch uint64,
+	fec bool, fecGroup uint32, encAlgo int, encSalt, encSalt2, sessionToken string, encrypt bool, rttProbe bool, absOwd bool, absOwdMaxErrUS uint32, protocolVersion int, epoch uint64,
 	tlsInfo *TLSHandshakeInfo, padRecordLimit ...int) error {
 	resp := HandshakeResp{
 		ProtocolVersion: protocolVersion, SessionEpoch: epoch,
@@ -2663,7 +2679,7 @@ func (s *Server) sendResp(w io.Writer, exporter []byte, ok bool, msg, clientID, 
 		GwV4: s.v4Gw, GwV6: s.v6Gw, Padding: generatePadding(100, 500),
 		BrutalGroups: brutalGroups, BrutalTotalTx: cliTotalTx, BrutalTotalRx: srvTotalTx,
 		FEC: fec, FecGroup: int(fecGroup), Encrypt: encrypt, EncAlgo: encAlgo, EncSalt: encSalt, EncSalt2: encSalt2,
-		RTTProbe: rttProbe,
+		RTTProbe: rttProbe, AbsOWD: absOwd, AbsOWDMaxErrUS: absOwdMaxErrUS,
 		SessionToken: sessionToken, TLS: tlsInfo,
 	}
 	if ok {

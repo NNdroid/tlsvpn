@@ -645,6 +645,10 @@ type HandshakeReq struct {
 	// RTTProbe：本端支持 v7 跨路径配对测量探针（0x08/0x09，单调时钟）。
 	// 仅当两端都声明支持时启用。
 	RTTProbe bool `json:"rtt_probe,omitempty"`
+	// AbsOWD：本端开启 clock_sync 并支持 0x0A/0x0B 校准绝对单向时延测量帧。
+	// 仅当两端都同意时启用，与旧 v7 对端向后兼容。
+	AbsOWD         bool   `json:"abs_owd,omitempty"`
+	AbsOWDMaxErrUS uint32 `json:"abs_owd_max_error_us,omitempty"`
 	Encrypt     bool `json:"encrypt,omitempty"`
 	// EncAlgo：本端声明的内层加密算法（none / AES-256-GCM / AES-128-GCM / ChaCha20-Poly1305 / XChaCha20-Poly1305）。
 	// 服务端要求与配置完全相等，不做隐式降级。
@@ -684,6 +688,9 @@ type HandshakeResp struct {
 	FecGroup        int    `json:"fec_group,omitempty"`
 	// RTTProbe：服务端是否同意启用跨路径 RTT 探针（与客户端声明取交集）。
 	RTTProbe bool `json:"rtt_probe,omitempty"`
+	// AbsOWD：服务端是否同意启用 0x0A/0x0B 校准绝对单向时延测量帧。
+	AbsOWD         bool   `json:"abs_owd,omitempty"`
+	AbsOWDMaxErrUS uint32 `json:"abs_owd_max_error_us,omitempty"`
 	Encrypt     bool `json:"encrypt,omitempty"`
 	// EncAlgo：协商选定的算法（0=无内层加密，2=AES-256-GCM，4=AES-128-GCM）。
 	// 为 GCM 时 EncSalt 为 c2s 方向盐（客户端加密/服务端解密），

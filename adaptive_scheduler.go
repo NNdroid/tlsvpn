@@ -261,6 +261,9 @@ type schedulerConnJSON struct {
 	ProbeAtMs uint64 `json:"probe_at_ms,omitempty"`
 	AbsoluteOneWayDelayAvailable bool   `json:"absolute_one_way_delay_available"`
 	ClockCalibrationState        string `json:"clock_calibration_state"`
+	AbsFwdOneWayUS               uint64 `json:"abs_fwd_oneway_us,omitempty"`
+	AbsRetOneWayUS               uint64 `json:"abs_ret_oneway_us,omitempty"`
+	AbsOneWayUncertaintyUS       uint64 `json:"abs_oneway_uncertainty_us,omitempty"`
 
 	// Protocol-v7 delay variation is a signed interval-delta measurement, not
 	// absolute one-way delay. tx is local-send→peer-receive; rx_probe is peer
@@ -443,6 +446,7 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 	// 分多次 Load 会在 run goroutine 并发 RMW 时让面板读到自相矛盾的组合
 	// （如 RankKnown=true 却同时 exclude_reason=envelope_out）。
 	flags := b.schedFlags.Load()
+	absAvail, absState, absFwd, absRet, absUnc := b.absOwd.snapshot(uint64(time.Now().UnixMilli()))
 	snap := schedulerConnJSON{
 		QueuedBytes:        b.queuedBytes.Load(),
 		RateMbps:           float64(rate) * 8 / 1_000_000,
@@ -458,8 +462,11 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 		RetOneWayUS:        b.retOneWayUS.Load(),
 		MinRttUS:           minRTT,
 		ProbeAtMs:          b.probeUpdatedAt.Load(),
-		AbsoluteOneWayDelayAvailable: false,
-		ClockCalibrationState:        "unavailable",
+		AbsoluteOneWayDelayAvailable: absAvail,
+		ClockCalibrationState:        absState,
+		AbsFwdOneWayUS:               absFwd,
+		AbsRetOneWayUS:               absRet,
+		AbsOneWayUncertaintyUS:       absUnc,
 		ProbeTimeoutStreak:          b.probeTimeoutStreak.Load(),
 		ProbeRequestEnqueueRejects: b.probeRequestEnqueueRejects.Load(),
 		ProbeReplyEnqueueRejects:   b.probeReplyEnqueueRejects.Load(),
