@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"math"
 	"strings"
@@ -745,8 +746,14 @@ func TestRttProbeBurstOnKick(t *testing.T) {
 		for {
 			select {
 			case p := <-b.probeCh:
-				if _, _, _, _, err := parseRttProbeFrame(p); err != nil {
-					t.Fatalf("queued probe malformed: %v", err)
+				// Frames in probeCh have sendNS==0 until the writer patches it right before Write.
+				if len(p) != measurementProbeWireLen || p[measurementOffKind] != controlKindMeasurementProbe || p[measurementOffFlags] != 0 {
+					t.Fatalf("queued probe malformed: len=%d", len(p))
+				}
+				patched := append([]byte(nil), p...)
+				binary.BigEndian.PutUint64(patched[measurementOffSendNS:measurementOffSendNS+8], 1)
+				if fr, err := parseMeasurementProbeFrame(patched); err != nil || fr.kind != controlKindMeasurementProbe {
+					t.Fatalf("queued probe invalid after send_ts patch: err=%v kind=%#x", err, fr.kind)
 				}
 				queued++
 				continue
