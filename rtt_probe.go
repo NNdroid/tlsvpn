@@ -378,6 +378,7 @@ func (s *rttProbeScheduler) issueRound() {
 	if len(active) < 2 {
 		// 少于 2 条连接时无跨路径可言，仅需 ref 基线（若存在）以维持锚定。
 		if len(active) == 1 {
+			s.refConn = active[0]
 			s.emitProbe(active[0], active[0])
 		}
 		s.active = active

@@ -79,6 +79,9 @@ func TestSendRespRateDirections(t *testing.T) {
 	if !resp.BrutalGroups {
 		t.Error("brutal_groups 应为 true：总速率字段依赖 group 语义才成立")
 	}
+	if !resp.RTTProbe {
+		t.Error("rtt_probe 应为 true：服务端未回显 rtt_probe 会导致客户端禁用 v7 测量探针，各连接单向时延为空")
+	}
 	if !verifyHandshakeRespProof(resp, data, bytes.Repeat([]byte{0x42}, pskProofLen)) {
 		t.Fatal("sendResp did not authenticate the complete successful response")
 	}

@@ -2655,7 +2655,7 @@ func (s *Server) sendResp(w io.Writer, exporter []byte, ok bool, msg, clientID, 
 		GwV4: s.v4Gw, GwV6: s.v6Gw, Padding: generatePadding(100, 500),
 		BrutalGroups: brutalGroups, BrutalTotalTx: cliTotalTx, BrutalTotalRx: srvTotalTx,
 		FEC: fec, FecGroup: int(fecGroup), Encrypt: encrypt, EncAlgo: encAlgo, EncSalt: encSalt, EncSalt2: encSalt2,
-		
+		RTTProbe: rttProbe,
 		SessionToken: sessionToken, TLS: tlsInfo,
 	}
 	if ok {
