@@ -3235,10 +3235,12 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 			var written txFrameTotals
 			padEpoch := padAccountingEpoch()
 			queuedPayload := uint64(0)
+			ratePayload := uint64(0)
 			lastFrameStart := -1
 		drainBatches:
 			for {
-				queuedPayload += batch.RateBytes
+				queuedPayload += batch.Bytes
+				ratePayload += batch.RateBytes
 				var n, last int
 				sendBuffer, n, last = appendOwnedVPNFrameBatchStreamWithScratch(sendBuffer, batch, icTx, &txAEADScratch, &written)
 				txPackets += n
@@ -3278,8 +3280,8 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 			}
 			c.txPort.written.record(written)
 			backend.completeQueuedBytes(queuedPayload)
-			backend.observeDelivered(queuedPayload)
-			backend.writeWindowBytes += queuedPayload
+			backend.observeDelivered(ratePayload)
+			backend.writeWindowBytes += ratePayload
 			// 填充记账与 TxBytes 同源：都只在 Write 成功之后累加
 			recordPadBytesAt(uint64(len(sendBuffer)), padTotal, padEpoch)
 			// deadline 不需要清零：下一次写之前会刷新；保留旧 deadline
