@@ -776,6 +776,14 @@ func (p *AsyncPort) run() {
 	const MaxBatchBytes = streamTLSBatchSoftLimit
 	batch := getOwnedVPNFrameBatch()
 	defer func() { freeOwnedVPNFrameBatch(batch) }()
+	coalesceTimer := time.NewTimer(time.Hour)
+	if !coalesceTimer.Stop() {
+		select {
+		case <-coalesceTimer.C:
+		default:
+		}
+	}
+	defer coalesceTimer.Stop()
 
 	for {
 		select {
@@ -823,10 +831,37 @@ func (p *AsyncPort) run() {
 			}
 			appendOwnedVPNFrame(batch, VPNFrame{Seq: seq, Data: frame})
 
-			// Interactive bursts get one very short coalescing opportunity. Under
-			// sustained load p.ch is already non-empty, so the hot bulk path never sleeps.
+			// Interactive bursts get one very short wakeable coalescing window.
+			// Under sustained load p.ch is already non-empty, so the hot bulk
+			// path skips the timer completely. When sparse, a second frame wakes
+			// coalescing immediately instead of sleeping the full 150µs.
 			if len(p.ch) == 0 && batch.Bytes < MaxBatchBytes {
-				time.Sleep(150 * time.Microsecond)
+				coalesceTimer.Reset(150 * time.Microsecond)
+			coalesce:
+				select {
+				case f := <-p.ch:
+					if !coalesceTimer.Stop() {
+						select {
+						case <-coalesceTimer.C:
+						default:
+						}
+					}
+					p.noteInputDequeued(len(f))
+					if len(f) == 0 {
+						putFrame(f)
+						break coalesce
+					}
+					s, ok := p.nextSeq()
+					if !ok {
+						p.dropN(1)
+						putFrame(f)
+						break coalesce
+					}
+					appendOwnedVPNFrame(batch, VPNFrame{Seq: s, Data: f})
+				case <-coalesceTimer.C:
+				case <-p.ctx.Done():
+					return
+				}
 			}
 
 			queueLen := len(p.ch)
