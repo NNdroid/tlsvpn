@@ -792,3 +792,39 @@ func TestRttProbeQueueRejectsAreCountedSeparately(t *testing.T) {
 		t.Fatalf("local reply queue rejection polluted network loss: lost=%d", got)
 	}
 }
+
+func TestRttProbeSingleNonZeroConnUpdatesRefConn(t *testing.T) {
+	b := &Backend{probeCh: make(chan []byte, 4)}
+	s := &rttProbeScheduler{
+		resolveConn: func(idx int) *Backend {
+			if idx == 3 {
+				return b
+			}
+			return nil
+		},
+		activeConns:      func() []int { return []int{3} },
+		pending:          make(map[uint32]pendingProbe),
+		decay:            make(map[[2]uint32]uint64),
+		lastDecay:        make(map[[2]uint32]time.Time),
+		recent:           make(map[[2]uint32]uint64),
+		recentDev:        make(map[[2]uint32]uint64),
+		recentN:          make(map[[2]uint32]int),
+		lastBackend:      make(map[int]*Backend),
+		epoch:            1,
+		inboundSeq:       newDirectionalSequenceTracker(),
+		returnSeq:        newDirectionalSequenceTracker(),
+		inboundVariation: make(map[int]*directionalVariationTracker),
+		forwardVariation: make(map[int]*directionalVariationTracker),
+		reverseVariation: make(map[int]*directionalVariationTracker),
+	}
+
+	s.issueRound()
+	if s.refConn != 3 {
+		t.Fatalf("single active conn 3: refConn=%d want=3", s.refConn)
+	}
+	s.decay[[2]uint32{3, 3}] = 4_000_000 // 4ms RTT -> 2ms fwd/ret
+	s.recomputeAll()
+	if f, r := b.fwdOneWayUS.Load(), b.retOneWayUS.Load(); f != 2000 || r != 2000 {
+		t.Fatalf("single active conn 3: fwd=%d ret=%d want=2000/2000", f, r)
+	}
+}
