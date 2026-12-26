@@ -716,12 +716,14 @@ func (d *ECMPDialer) targetNeedsProbe(target string, now time.Time) (bool, bool)
 	}
 	usable := 0
 	needsRefresh := false
-	for _, e := range st.ports {
-		if !e.qualified {
-			continue
-		}
-		if !e.qualifiedAt.IsZero() && now.Sub(e.qualifiedAt) >= hard {
+	for port, e := range st.ports {
+		if e.qualified && !e.qualifiedAt.IsZero() && now.Sub(e.qualifiedAt) >= hard {
 			e.qualified = false
+		}
+		if !e.qualified {
+			if !e.inUse && !now.Before(e.cooldownUntil) {
+				delete(st.ports, port)
+			}
 			continue
 		}
 		usable++
