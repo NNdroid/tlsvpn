@@ -3674,6 +3674,9 @@ func (c *Client) NeedsRestart(cfg *Config) []string {
 		if o.Client.InterfaceManager != cfg.Client.InterfaceManager {
 			out = append(out, "client.interface_manager")
 		}
+		if !reflect.DeepEqual(o.Client.ECMP, cfg.Client.ECMP) {
+			out = append(out, "client.ecmp")
+		}
 	}
 	return out
 }
