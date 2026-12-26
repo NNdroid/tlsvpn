@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -166,6 +168,58 @@ func TestSchedulerSnapshotExposesState(t *testing.T) {
 	if s.MinRttUS != 10000 {
 		t.Fatalf("min_rtt snapshot: got=%d want=10000", s.MinRttUS)
 	}
+}
+
+// TestDrainWriteSeparatesQueuedAndRateBytes guards against the 4adf314 regression
+// where drainWrite subtracted batch.RateBytes instead of batch.Bytes from
+// Backend.queuedBytes, permanently leaking parity/fence/control bytes in the
+// queue backlog counter and skewing scheduling scores and ETAs.
+func TestDrainWriteSeparatesQueuedAndRateBytes(t *testing.T) {
+	for _, file := range []string{"client.go", "server.go"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		src := string(data)
+		if strings.Contains(src, "queuedPayload += batch.RateBytes") {
+			t.Errorf("%s still accumulates queuedPayload from batch.RateBytes; parity/fence bytes leak in queuedBytes", file)
+		}
+		for _, want := range []string{
+			"queuedPayload += batch.Bytes",
+			"ratePayload += batch.RateBytes",
+			"backend.completeQueuedBytes(queuedPayload)",
+			"backend.observeDelivered(ratePayload)",
+			"backend.writeWindowBytes += ratePayload",
+		} {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s missing %q", file, want)
+			}
+		}
+	}
+
+	// Verify ownership parity for parity/control frames where RateBytes == 0.
+	ch := make(chan *VPNFrameBatch, 1)
+	rtt := uint32(10_000)
+	b := &Backend{ownedCh: ch, rttCache: &rtt}
+	payload := getFrameAtLeast(1400)[:1400]
+	if dropped := sendOwnedFrameTo(b, VPNFrame{Seq: 0, Data: payload}); dropped != 0 {
+		t.Fatalf("sendOwnedFrameTo dropped=%d", dropped)
+	}
+	batch := <-ch
+	if batch.Bytes != 1400 || batch.RateBytes != 0 {
+		t.Fatalf("parity batch bytes=%d rateBytes=%d want 1400/0", batch.Bytes, batch.RateBytes)
+	}
+	// Simulating the pre-fix drainWrite leaves 1400 leaked forever.
+	b.completeQueuedBytes(batch.RateBytes)
+	if got := b.queuedBytes.Load(); got != 1400 {
+		t.Fatalf("sanity: completing RateBytes(0) should leave 1400, got %d", got)
+	}
+	// Completing batch.Bytes clears the queue backlog back to zero.
+	b.completeQueuedBytes(batch.Bytes)
+	if got := b.queuedBytes.Load(); got != 0 {
+		t.Fatalf("queuedBytes after completing batch.Bytes=%d want 0", got)
+	}
+	freeOwnedVPNFrameBatch(batch)
 }
 
 func TestAdaptiveActivePathTargetByDemandRate(t *testing.T) {

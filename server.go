@@ -2222,10 +2222,12 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 			var written txFrameTotals
 			padEpoch := padAccountingEpoch()
 			queuedPayload := uint64(0)
+			ratePayload := uint64(0)
 			lastFrameStart := -1
 		drainBatches:
 			for {
-				queuedPayload += batch.RateBytes
+				queuedPayload += batch.Bytes
+				ratePayload += batch.RateBytes
 				var n, last int
 				sendBuffer, n, last = appendOwnedVPNFrameBatchStreamWithScratch(sendBuffer, batch, icTx, &txAEADScratch, &written)
 				txPackets += n
@@ -2269,8 +2271,8 @@ func (s *Server) handleConnection(parentCtx context.Context, conn net.Conn, tcpC
 			s.txBytesTotal.Add(uint64(len(sendBuffer)))
 			s.txPacketsTotal.Add(uint64(txPackets))
 			backend.completeQueuedBytes(queuedPayload)
-			backend.observeDelivered(queuedPayload)
-			backend.writeWindowBytes += queuedPayload
+			backend.observeDelivered(ratePayload)
+			backend.writeWindowBytes += ratePayload
 			// 填充记账与 TxBytes 同源：都只在 Write 成功之后累加
 			recordPadBytesAt(uint64(len(sendBuffer)), padTotal, padEpoch)
 			session.TxBytes.Add(uint64(len(sendBuffer)))
