@@ -230,8 +230,18 @@
     const share = sampled ? num(s._share_pct).toFixed(1) + '%' : '-';
     const batchRate = sampled ? num(s._batch_ps).toFixed(num(s._batch_ps) < 10 ? 1 : 0) + '/s' : '-';
     const eta = fmtSchedulerEta(num(s._queue_eta_us));
-    // v7 does not claim absolute one-way delay without an independent clock calibration.
-    const clock = s.absolute_one_way_delay_available ? ' · absolute OWD calibrated' : ' · ' + t('sched.owd_unavailable');
+    // Show calibrated absolute OWD with explicit uncertainty when both clocks are synced.
+    let clock;
+    if (s.absolute_one_way_delay_available) {
+      const fwd = (num(s.abs_fwd_oneway_us) / 1000).toFixed(2);
+      const ret = (num(s.abs_ret_oneway_us) / 1000).toFixed(2);
+      const unc = (num(s.abs_oneway_uncertainty_us) / 1000).toFixed(2);
+      clock = ' · abs OWD ' + fwd + '/' + ret + ' ms ±' + unc + ' ms';
+    } else if (s.clock_calibration_state && s.clock_calibration_state !== 'unavailable') {
+      clock = ' · ' + t('sched.owd_unavailable') + ' [' + s.clock_calibration_state + ']';
+    } else {
+      clock = ' · ' + t('sched.owd_unavailable');
+    }
     const fmtDeltaNS = function (value) {
       const n = Number(value) || 0;
       const sign = n > 0 ? '+' : '';

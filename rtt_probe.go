@@ -194,6 +194,14 @@ type rttProbeScheduler struct {
 
 	// enabled 握手协商 RTTProbe 双方支持后才置 true，此前不发起探针。
 	enabled atomic.Bool
+	// absOwdEnabled 握手协商 abs_owd 双方同意后才置 true（0x0A/0x0B 校准绝对单向时延）。
+	absOwdEnabled  atomic.Bool
+	absOwdMaxErrUS atomic.Uint32
+	absOwdEpoch    uint32
+	absOwdSeq      uint32
+	absOwdTick     int
+	absOwdPending  map[uint32]absOwdPendingProbe
+	absOwdFrames   chan absOwdInboundFrame
 
 	// 以下均为调度 goroutine 独占。
 	pending   map[uint32]pendingProbe
@@ -251,9 +259,12 @@ func newRttProbeScheduler(ctx context.Context, resolveConn func(int) *Backend, a
 		forwardVariation: make(map[int]*directionalVariationTracker),
 		reverseVariation: make(map[int]*directionalVariationTracker),
 		replies:      make(chan rttProbeFrame, 64),
+		absOwdPending: make(map[uint32]absOwdPendingProbe, 16),
+		absOwdFrames:  make(chan absOwdInboundFrame, 32),
 		kickCh:       make(chan struct{}, 1),
 	}
 	if s.epoch == 0 { s.epoch = 1 }
+	s.absOwdEpoch = s.epoch
 	s.timer = time.NewTimer(rttProbeBaseInterval)
 	s.timerCh = s.timer.C
 	return s
@@ -261,6 +272,145 @@ func newRttProbeScheduler(ctx context.Context, resolveConn func(int) *Backend, a
 
 // enable 握手协商成功后开启探测（幂等）。
 func (s *rttProbeScheduler) enable() { s.enabled.Store(true) }
+
+func (s *rttProbeScheduler) enableAbsOwd(maxErrUS uint32) {
+	if maxErrUS == 0 {
+		maxErrUS = defaultClockMaxErrorUS
+	}
+	s.absOwdMaxErrUS.Store(maxErrUS)
+	s.absOwdEnabled.Store(true)
+	for _, idx := range s.activeConns() {
+		if b := s.resolveConn(idx); b != nil {
+			b.absOwd.configure(true, maxErrUS)
+		}
+	}
+}
+
+type absOwdPendingProbe struct {
+	connIndex    int
+	issued       time.Time
+	sendMaxErrUS uint64
+}
+
+type absOwdInboundFrame struct {
+	fr      absOwdFrame
+	srcConn int
+	recvAt  time.Time
+}
+
+func (s *rttProbeScheduler) onAbsOwdFrame(payload []byte, srcConn int) {
+	recvAt := time.Now()
+	fr, err := parseAbsOwdFrame(payload)
+	if err != nil {
+		return
+	}
+	select {
+	case s.absOwdFrames <- absOwdInboundFrame{fr: fr, srcConn: srcConn, recvAt: recvAt}:
+	default:
+	}
+}
+
+func (s *rttProbeScheduler) issueAbsOwdRound(active []int) {
+	if !s.absOwdEnabled.Load() {
+		return
+	}
+	s.absOwdTick++
+	if s.absOwdTick%2 != 1 {
+		return
+	}
+	now := time.Now()
+	for seq, p := range s.absOwdPending {
+		if now.Sub(p.issued) > rttProbePendingTimeout {
+			delete(s.absOwdPending, seq)
+		}
+	}
+	cal := globalClockCalib.get()
+	maxBound := s.absOwdMaxErrUS.Load()
+	for _, idx := range active {
+		b := s.resolveConn(idx)
+		if b == nil || b.probeCh == nil {
+			continue
+		}
+		b.absOwd.configure(true, maxBound)
+		if !cal.Synced {
+			b.absOwd.record(absOwdSample{State: cal.State}, uint64(now.UnixMilli()))
+			continue
+		}
+		if cal.MaxErrorUS > uint64(maxBound) {
+			b.absOwd.record(absOwdSample{State: clockStateErrBound, UncertaintyUS: cal.MaxErrorUS}, uint64(now.UnixMilli()))
+			continue
+		}
+		epoch, seq, rolled := nextMeasurementIdentity(s.absOwdEpoch, s.absOwdSeq)
+		s.absOwdEpoch = epoch
+		s.absOwdSeq = seq
+		if rolled {
+			clear(s.absOwdPending)
+		}
+		s.absOwdPending[seq] = absOwdPendingProbe{connIndex: idx, issued: now, sendMaxErrUS: cal.MaxErrorUS}
+		payload := appendAbsOwdProbeFrame(nil, epoch, seq)
+		select {
+		case b.probeCh <- payload:
+		default:
+			delete(s.absOwdPending, seq)
+		}
+	}
+}
+
+func (s *rttProbeScheduler) handleAbsOwdFrame(in absOwdInboundFrame) {
+	cal := globalClockCalib.get()
+	if in.fr.kind == controlKindAbsOwdProbe {
+		b := s.resolveConn(in.srcConn)
+		if b == nil || b.probeCh == nil {
+			return
+		}
+		var flags byte
+		peerErr := uint32(0)
+		if cal.Synced {
+			peerErr = uint32(cal.MaxErrorUS)
+		} else {
+			flags = absOwdFlagPeerUnsynced
+		}
+		payload := appendAbsOwdReplyFrame(nil, flags, in.fr.epoch, in.fr.sequence, in.fr.sendWallNS, uint64(in.recvAt.UnixNano()), peerErr)
+		select {
+		case b.probeCh <- payload:
+		default:
+		}
+		return
+	}
+	if in.fr.epoch != s.absOwdEpoch {
+		return
+	}
+	p, ok := s.absOwdPending[in.fr.sequence]
+	if !ok || in.srcConn != p.connIndex {
+		return
+	}
+	delete(s.absOwdPending, in.fr.sequence)
+	b := s.resolveConn(p.connIndex)
+	if b == nil {
+		return
+	}
+	peerSynced := (in.fr.flags & absOwdFlagPeerUnsynced) == 0
+	localErrUS := cal.MaxErrorUS
+	if p.sendMaxErrUS > localErrUS {
+		localErrUS = p.sendMaxErrUS
+	}
+	maxBound := uint64(s.absOwdMaxErrUS.Load())
+	sample := evalAbsOwdSample(
+		cal.Synced,
+		localErrUS,
+		peerSynced,
+		uint64(in.fr.peerMaxErrUS),
+		maxBound,
+		in.fr.sendWallNS,
+		in.fr.peerRecvWallNS,
+		in.fr.peerSendWallNS,
+		uint64(in.recvAt.UnixNano()),
+	)
+	if !cal.Synced && cal.State == clockStateUnsupportedOS {
+		sample.State = clockStateUnsupportedOS
+	}
+	b.absOwd.record(sample, uint64(in.recvAt.UnixMilli()))
+}
 
 // kick 事件驱动：后端注册/stall 恢复时立即发起一轮。
 func (s *rttProbeScheduler) kick() {
@@ -319,6 +469,8 @@ func (s *rttProbeScheduler) run() {
 			} else {
 				s.absorb(fr)
 			}
+		case in := <-s.absOwdFrames:
+			s.handleAbsOwdFrame(in)
 		}
 	}
 }
@@ -375,6 +527,7 @@ func (s *rttProbeScheduler) detectReconnectedConns(active []int) {
 func (s *rttProbeScheduler) issueRound() {
 	active := s.activeConns()
 	s.detectReconnectedConns(active)
+	s.issueAbsOwdRound(active)
 	if len(active) < 2 {
 		// 少于 2 条连接时无跨路径可言，仅需 ref 基线（若存在）以维持锚定。
 		if len(active) == 1 {

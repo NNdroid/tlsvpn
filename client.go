@@ -79,6 +79,7 @@ type Backend struct {
 	// 地板，δ 抬升非负）——仅供面板/快照显示。0=未收敛。由 rttProbeScheduler 发布。
 	fwdOneWayUS atomic.Uint64
 	retOneWayUS atomic.Uint64
+	absOwd      absOwdState
 
 	// Protocol-v7 directional variation, separated by the actual measurement leg.
 	txDelayVariationNS        atomic.Int64
@@ -1636,6 +1637,8 @@ type liveConfig struct {
 	// 每次拨号快照一次，热更后新连接生效。
 	priorityControl int
 	priorityData    int
+	clockSync       bool
+	clockMaxErrorUS uint32
 }
 
 // liveFromCfg 从完整配置提取热更子集
@@ -1650,6 +1653,7 @@ func liveFromCfg(cfg *Config) *liveConfig {
 		connsCount: cfg.Client.Conns, fecMode: cfg.Client.FEC, fecGroup: cfg.Client.FecGroup,
 		encrypt: cfg.Encrypt, encAlgo: encAlgoFromConfig(cfg.EncAlgo), minEnc: minEncRank(cfg.MinEnc),
 		priorityControl: intValue(cfg.PriorityControl), priorityData: intValue(cfg.PriorityData),
+		clockSync: cfg.ClockSync, clockMaxErrorUS: uint32(cfg.ClockMaxErrorUS),
 	}
 }
 
@@ -2808,6 +2812,8 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 		BrutalConns:     lv.connsCount,
 		BrutalConnIndex: connIndex,
 		RTTProbe:        true, // 声明支持跨路径 RTT 探针；服务端同意后才启用
+		AbsOWD:          lv.clockSync,
+		AbsOWDMaxErrUS:  lv.clockMaxErrorUS,
 		Encrypt:         lv.encrypt,
 		EncAlgo: func() int {
 			if lv.encrypt {
@@ -3049,6 +3055,9 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	if resp.RTTProbe && c.rttProbe != nil {
 		c.rttProbe.enable()
 	}
+	if resp.AbsOWD && lv.clockSync && c.rttProbe != nil {
+		c.rttProbe.enableAbsOwd(effectiveAbsOwdMaxErrUS(lv.clockMaxErrorUS, resp.AbsOWDMaxErrUS))
+	}
 	c.networkSetup.Lock()
 	var lifecycleErr error
 	if !c.usesNetifd() && c.tapName != "mem" && netlinkTunnelSupported() {
@@ -3250,6 +3259,10 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
 				case controlKindMeasurementReply:
 					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindAbsOwdProbe:
+					patchAbsOwdSendWallTS(sendBuffer, uint64(time.Now().UnixNano()))
+				case controlKindAbsOwdReply:
+					patchAbsOwdReplyWallTS(sendBuffer, uint64(time.Now().UnixNano()))
 				}
 			}
 			refreshWriteDeadline()

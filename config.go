@@ -100,6 +100,11 @@ type Config struct {
 	// nil=未配置（回落默认 1000µs）；0=显式禁用下界（不推荐，会复现伪值）。
 	// 仅观测/分解用，不进 TLSVPN 线路格式。
 	ProbeMinHalfRTTUs *int `json:"probe_min_half_rtt_us,omitempty"`
+	// ClockSync enables opt-in calibrated absolute one-way delay measurement
+	// using negotiated 0x0A/0x0B wall-clock frames guarded by kernel adjtimex(2)
+	// error bounds. Default false (preserves v7 behavior).
+	ClockSync       bool `json:"clock_sync,omitempty"`
+	ClockMaxErrorUS int  `json:"clock_max_error_us,omitempty"`
 	// RoutingAlgo 多路径调度器的选路算法（见 RoutingAlgo 常量）：auto / latency_strict /
 	// latency_sticky / min_rtt_strict / min_rtt_adaptive / roundtrip_strict。默认 auto，
 	// 可热更、无需重启。作用于本端 egress（client 上行 / server 下行）。
@@ -391,6 +396,9 @@ func (c *Config) applyDefaults() {
 		v := defaultProbeMinHalfRTTUs
 		c.ProbeMinHalfRTTUs = &v
 	}
+	if c.ClockMaxErrorUS == 0 {
+		c.ClockMaxErrorUS = defaultClockMaxErrorUS
+	}
 	if c.Web.Bind == "" {
 		c.Web.Bind = "all"
 	}
@@ -581,6 +589,9 @@ func (c *Config) Validate() error {
 	}
 	if c.MinEnc != "" && c.MinEnc != "any" && !c.Encrypt {
 		return fmt.Errorf("min_enc %q requires encrypt=true", c.MinEnc)
+	}
+	if c.ClockMaxErrorUS < minClockMaxErrorUS || c.ClockMaxErrorUS > maxClockMaxErrorUS {
+		return fmt.Errorf("clock_max_error_us %d must be in [%d, %d]", c.ClockMaxErrorUS, minClockMaxErrorUS, maxClockMaxErrorUS)
 	}
 
 	if c.Mode == "server" {
