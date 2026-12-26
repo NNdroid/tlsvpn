@@ -18,13 +18,15 @@ const (
 	absOwdWireLen            = 42
 	absOwdOffKind            = 0
 	absOwdOffFlags           = 1
-	absOwdOffSequence        = 2
-	absOwdOffSendMaxErrUS    = 6
+	absOwdOffEpoch           = 2
+	absOwdOffSequence        = 6
 	absOwdOffSendWallNS      = 10
 	absOwdOffPeerRecvWallNS  = 18
 	absOwdOffPeerSendWallNS  = 26
 	absOwdOffPeerMaxErrUS    = 34
 	absOwdOffReserved        = 38
+
+	absOwdFlagPeerUnsynced byte = 0x01
 
 	defaultClockMaxErrorUS = 5000
 	minClockMaxErrorUS     = 100
@@ -80,29 +82,31 @@ func (c *cachedClockCalib) get() clockCalibration {
 
 type absOwdFrame struct {
 	kind           byte
+	flags          byte
+	epoch          uint32
 	sequence       uint32
-	sendMaxErrUS   uint32
 	sendWallNS     uint64
 	peerRecvWallNS uint64
 	peerSendWallNS uint64
 	peerMaxErrUS   uint32
 }
 
-func appendAbsOwdProbeFrame(dst []byte, seq, sendMaxErrUS uint32) []byte {
+func appendAbsOwdProbeFrame(dst []byte, epoch, seq uint32) []byte {
 	start := len(dst)
 	dst = append(dst, make([]byte, absOwdWireLen)...)
 	dst[start+absOwdOffKind] = controlKindAbsOwdProbe
+	binary.BigEndian.PutUint32(dst[start+absOwdOffEpoch:start+absOwdOffEpoch+4], epoch)
 	binary.BigEndian.PutUint32(dst[start+absOwdOffSequence:start+absOwdOffSequence+4], seq)
-	binary.BigEndian.PutUint32(dst[start+absOwdOffSendMaxErrUS:start+absOwdOffSendMaxErrUS+4], sendMaxErrUS)
 	return dst
 }
 
-func appendAbsOwdReplyFrame(dst []byte, seq, sendMaxErrUS uint32, sendWallNS, peerRecvWallNS uint64, peerMaxErrUS uint32) []byte {
+func appendAbsOwdReplyFrame(dst []byte, flags byte, epoch, seq uint32, sendWallNS, peerRecvWallNS uint64, peerMaxErrUS uint32) []byte {
 	start := len(dst)
 	dst = append(dst, make([]byte, absOwdWireLen)...)
 	dst[start+absOwdOffKind] = controlKindAbsOwdReply
+	dst[start+absOwdOffFlags] = flags
+	binary.BigEndian.PutUint32(dst[start+absOwdOffEpoch:start+absOwdOffEpoch+4], epoch)
 	binary.BigEndian.PutUint32(dst[start+absOwdOffSequence:start+absOwdOffSequence+4], seq)
-	binary.BigEndian.PutUint32(dst[start+absOwdOffSendMaxErrUS:start+absOwdOffSendMaxErrUS+4], sendMaxErrUS)
 	binary.BigEndian.PutUint64(dst[start+absOwdOffSendWallNS:start+absOwdOffSendWallNS+8], sendWallNS)
 	binary.BigEndian.PutUint64(dst[start+absOwdOffPeerRecvWallNS:start+absOwdOffPeerRecvWallNS+8], peerRecvWallNS)
 	binary.BigEndian.PutUint32(dst[start+absOwdOffPeerMaxErrUS:start+absOwdOffPeerMaxErrUS+4], peerMaxErrUS)
@@ -110,11 +114,18 @@ func appendAbsOwdReplyFrame(dst []byte, seq, sendMaxErrUS uint32, sendWallNS, pe
 }
 
 func parseAbsOwdFrame(payload []byte) (absOwdFrame, error) {
-	if len(payload) != absOwdWireLen || payload[absOwdOffFlags] != 0 {
+	if len(payload) != absOwdWireLen {
 		return absOwdFrame{}, errAbsOwdMalformed
 	}
 	kind := payload[absOwdOffKind]
+	flags := payload[absOwdOffFlags]
 	if kind != controlKindAbsOwdProbe && kind != controlKindAbsOwdReply {
+		return absOwdFrame{}, errAbsOwdMalformed
+	}
+	if kind == controlKindAbsOwdProbe && flags != 0 {
+		return absOwdFrame{}, errAbsOwdMalformed
+	}
+	if kind == controlKindAbsOwdReply && (flags&^absOwdFlagPeerUnsynced) != 0 {
 		return absOwdFrame{}, errAbsOwdMalformed
 	}
 	reserved := binary.BigEndian.Uint32(payload[absOwdOffReserved : absOwdOffReserved+4])
@@ -123,21 +134,27 @@ func parseAbsOwdFrame(payload []byte) (absOwdFrame, error) {
 	}
 	fr := absOwdFrame{
 		kind:           kind,
+		flags:          flags,
+		epoch:          binary.BigEndian.Uint32(payload[absOwdOffEpoch : absOwdOffEpoch+4]),
 		sequence:       binary.BigEndian.Uint32(payload[absOwdOffSequence : absOwdOffSequence+4]),
-		sendMaxErrUS:   binary.BigEndian.Uint32(payload[absOwdOffSendMaxErrUS : absOwdOffSendMaxErrUS+4]),
 		sendWallNS:     binary.BigEndian.Uint64(payload[absOwdOffSendWallNS : absOwdOffSendWallNS+8]),
 		peerRecvWallNS: binary.BigEndian.Uint64(payload[absOwdOffPeerRecvWallNS : absOwdOffPeerRecvWallNS+8]),
 		peerSendWallNS: binary.BigEndian.Uint64(payload[absOwdOffPeerSendWallNS : absOwdOffPeerSendWallNS+8]),
 		peerMaxErrUS:   binary.BigEndian.Uint32(payload[absOwdOffPeerMaxErrUS : absOwdOffPeerMaxErrUS+4]),
 	}
-	if fr.sequence == 0 || fr.sendWallNS == 0 {
+	if fr.epoch == 0 || fr.sequence == 0 || fr.sendWallNS == 0 {
 		return absOwdFrame{}, errAbsOwdMalformed
 	}
 	if kind == controlKindAbsOwdProbe && (fr.peerRecvWallNS != 0 || fr.peerSendWallNS != 0 || fr.peerMaxErrUS != 0) {
 		return absOwdFrame{}, errAbsOwdMalformed
 	}
-	if kind == controlKindAbsOwdReply && (fr.peerRecvWallNS == 0 || fr.peerSendWallNS == 0) {
-		return absOwdFrame{}, errAbsOwdMalformed
+	if kind == controlKindAbsOwdReply {
+		if fr.peerRecvWallNS == 0 || fr.peerSendWallNS == 0 {
+			return absOwdFrame{}, errAbsOwdMalformed
+		}
+		if (flags&absOwdFlagPeerUnsynced) != 0 && fr.peerMaxErrUS != 0 {
+			return absOwdFrame{}, errAbsOwdMalformed
+		}
 	}
 	return fr, nil
 }

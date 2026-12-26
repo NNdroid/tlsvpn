@@ -197,6 +197,7 @@ type rttProbeScheduler struct {
 	// absOwdEnabled 握手协商 abs_owd 双方同意后才置 true（0x0A/0x0B 校准绝对单向时延）。
 	absOwdEnabled  atomic.Bool
 	absOwdMaxErrUS atomic.Uint32
+	absOwdEpoch    uint32
 	absOwdSeq      uint32
 	absOwdTick     int
 	absOwdPending  map[uint32]absOwdPendingProbe
@@ -263,6 +264,7 @@ func newRttProbeScheduler(ctx context.Context, resolveConn func(int) *Backend, a
 		kickCh:       make(chan struct{}, 1),
 	}
 	if s.epoch == 0 { s.epoch = 1 }
+	s.absOwdEpoch = s.epoch
 	s.timer = time.NewTimer(rttProbeBaseInterval)
 	s.timerCh = s.timer.C
 	return s
@@ -285,8 +287,9 @@ func (s *rttProbeScheduler) enableAbsOwd(maxErrUS uint32) {
 }
 
 type absOwdPendingProbe struct {
-	connIndex int
-	issued    time.Time
+	connIndex    int
+	issued       time.Time
+	sendMaxErrUS uint64
 }
 
 type absOwdInboundFrame struct {
@@ -337,13 +340,14 @@ func (s *rttProbeScheduler) issueAbsOwdRound(active []int) {
 			b.absOwd.record(absOwdSample{State: clockStateErrBound, UncertaintyUS: cal.MaxErrorUS}, uint64(now.UnixMilli()))
 			continue
 		}
-		s.absOwdSeq++
-		if s.absOwdSeq == 0 {
-			s.absOwdSeq = 1
+		epoch, seq, rolled := nextMeasurementIdentity(s.absOwdEpoch, s.absOwdSeq)
+		s.absOwdEpoch = epoch
+		s.absOwdSeq = seq
+		if rolled {
+			clear(s.absOwdPending)
 		}
-		seq := s.absOwdSeq
-		s.absOwdPending[seq] = absOwdPendingProbe{connIndex: idx, issued: now}
-		payload := appendAbsOwdProbeFrame(nil, seq, uint32(cal.MaxErrorUS))
+		s.absOwdPending[seq] = absOwdPendingProbe{connIndex: idx, issued: now, sendMaxErrUS: cal.MaxErrorUS}
+		payload := appendAbsOwdProbeFrame(nil, epoch, seq)
 		select {
 		case b.probeCh <- payload:
 		default:
@@ -359,22 +363,25 @@ func (s *rttProbeScheduler) handleAbsOwdFrame(in absOwdInboundFrame) {
 		if b == nil || b.probeCh == nil {
 			return
 		}
+		var flags byte
 		peerErr := uint32(0)
 		if cal.Synced {
 			peerErr = uint32(cal.MaxErrorUS)
 		} else {
-			// Sentinel > maxClockMaxErrorUS tells peer we are unsynced.
-			peerErr = maxClockMaxErrorUS + 1
+			flags = absOwdFlagPeerUnsynced
 		}
-		payload := appendAbsOwdReplyFrame(nil, in.fr.sequence, in.fr.sendMaxErrUS, in.fr.sendWallNS, uint64(in.recvAt.UnixNano()), peerErr)
+		payload := appendAbsOwdReplyFrame(nil, flags, in.fr.epoch, in.fr.sequence, in.fr.sendWallNS, uint64(in.recvAt.UnixNano()), peerErr)
 		select {
 		case b.probeCh <- payload:
 		default:
 		}
 		return
 	}
+	if in.fr.epoch != s.absOwdEpoch {
+		return
+	}
 	p, ok := s.absOwdPending[in.fr.sequence]
-	if !ok {
+	if !ok || in.srcConn != p.connIndex {
 		return
 	}
 	delete(s.absOwdPending, in.fr.sequence)
@@ -382,11 +389,15 @@ func (s *rttProbeScheduler) handleAbsOwdFrame(in absOwdInboundFrame) {
 	if b == nil {
 		return
 	}
-	peerSynced := in.fr.peerMaxErrUS <= maxClockMaxErrorUS
+	peerSynced := (in.fr.flags & absOwdFlagPeerUnsynced) == 0
+	localErrUS := cal.MaxErrorUS
+	if p.sendMaxErrUS > localErrUS {
+		localErrUS = p.sendMaxErrUS
+	}
 	maxBound := uint64(s.absOwdMaxErrUS.Load())
 	sample := evalAbsOwdSample(
 		cal.Synced,
-		cal.MaxErrorUS,
+		localErrUS,
 		peerSynced,
 		uint64(in.fr.peerMaxErrUS),
 		maxBound,

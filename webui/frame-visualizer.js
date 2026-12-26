@@ -15,7 +15,7 @@
       detail_desc:'伪装填充字节从进程内 1 MiB 随机池复制。密钥由带随机 8 B salt 的 HKDF-SHA256 派生；AES-GCM / ChaCha20 nonce = seq(4BE) || salt(8B)；XChaCha20 nonce = SHA-256("tlsvpn-xchacha20-nonce-v1" || salt)[0:20] || seq(4BE)。',
       batch_limits:'{batch} · 软上限 12 KiB · TLS 明文最大 16 KiB',frame:'帧 #{n} · padLen=0',final_frame:'最后一帧 · padLen=N',
       flow:'Ethernet → 10 B TLSVPN 头 → 聚合（Go 先定尾帧 padLen 再 AEAD 封包；Rust 封包后可选追加空 seq=0 覆盖帧）→ TLS 写入',
-      control_note:'协议 v7 的 seq=0 帧绕过内层 AEAD（外层仍有 TLS）。独立控制帧按 pad_mode 使用 bucket/off 填充。类型：空载荷=心跳/覆盖帧 · 0x01=FEC parity · 0x02=FEC mode（16 B）· 0x07=active-paths 位图（3 B）· 0x08/0x09=单调时钟测量探针/回复（38 B，含 epoch/seq/reply_on/3×u64 ns）· 0x0A/0x0B=可选协商的 abs_owd 墙钟校准探针/回复（42 B，clock_sync 开启且双方同意时启用）。未知、畸形或未协商控制帧一律 fail-closed 断链。',
+      control_note:'协议 v7 的 seq=0 帧绕过内层 AEAD（外层仍有 TLS）。独立控制帧按 pad_mode 使用 bucket/off 填充。类型：空载荷=心跳/覆盖帧 · 0x01=FEC parity · 0x02=FEC mode（16 B）· 0x07=active-paths 位图（3 B）· 0x08/0x09=单调时钟测量探针/回复（38 B，含 epoch/seq/reply_on/3×u64 ns）· 0x0A/0x0B=可选协商的 abs_owd 墙钟校准探针/回复（42 B，与 0x08/0x09 共享 epoch/seq 前缀，flags bit0 标示对端未同步，clock_sync 开启且双方同意时启用）。未知、畸形或未协商控制帧一律 fail-closed 断链。',
     },
     'zh-TW':{
       kpi_header:'協定標頭 (header)',kpi_data_len:'資料長度 (dataLen)',kpi_pad_len:'填充長度 (padLen)',kpi_batch:'聚合批次 (batch)',
@@ -26,7 +26,7 @@
       detail_desc:'偽裝填充位元組從程序內 1 MiB 隨機池複製。金鑰由帶隨機 8 B salt 的 HKDF-SHA256 衍生；AES-GCM / ChaCha20 nonce = seq(4BE) || salt(8B)；XChaCha20 nonce = SHA-256("tlsvpn-xchacha20-nonce-v1" || salt)[0:20] || seq(4BE)。',
       batch_limits:'{batch} · 軟上限 12 KiB · TLS 明文最大 16 KiB',frame:'訊框 #{n} · padLen=0',final_frame:'最後一幀 · padLen=N',
       flow:'Ethernet → 10 B TLSVPN 標頭 → 聚合（Go 先定尾幀 padLen 再 AEAD 封裝；Rust 封裝後可選附加空 seq=0 覆蓋幀）→ TLS 寫入',
-      control_note:'協定 v7 的 seq=0 訊框略過內層 AEAD（外層仍有 TLS）。獨立控制訊框依 pad_mode 使用 bucket/off 填充。類型：空載荷=心跳/覆蓋幀 · 0x01=FEC parity · 0x02=FEC mode（16 B）· 0x07=active-paths 位圖（3 B）· 0x08/0x09=單調時鐘測量探針/回覆（38 B，含 epoch/seq/reply_on/3×u64 ns）· 0x0A/0x0B=可選協商的 abs_owd 牆鐘校準探針/回覆（42 B，clock_sync 開啟且雙方同意時啟用）。未知、畸形或未協商控制幀一律 fail-closed 斷線。',
+      control_note:'協定 v7 的 seq=0 訊框略過內層 AEAD（外層仍有 TLS）。獨立控制訊框依 pad_mode 使用 bucket/off 填充。類型：空載荷=心跳/覆蓋幀 · 0x01=FEC parity · 0x02=FEC mode（16 B）· 0x07=active-paths 位圖（3 B）· 0x08/0x09=單調時鐘測量探針/回覆（38 B，含 epoch/seq/reply_on/3×u64 ns）· 0x0A/0x0B=可選協商的 abs_owd 牆鐘校準探針/回覆（42 B，與 0x08/0x09 共享 epoch/seq 前綴，flags bit0 標示對端未同步，clock_sync 開啟且雙方同意時啟用）。未知、畸形或未協商控制幀一律 fail-closed 斷線。',
     },
     en:{
       kpi_header:'Protocol header',kpi_data_len:'Data length (dataLen)',kpi_pad_len:'Padding length (padLen)',kpi_batch:'Aggregate batch',
@@ -37,7 +37,7 @@
       detail_desc:'Cover bytes are copied from the process 1 MiB random pool. Keys are derived via HKDF-SHA256 with a random 8 B salt; AES-GCM / ChaCha20 nonce = seq(4BE) || salt(8B); XChaCha20 nonce = SHA-256("tlsvpn-xchacha20-nonce-v1" || salt)[0:20] || seq(4BE).',
       batch_limits:'{batch} · soft limit 12 KiB · maximum TLS plaintext 16 KiB',frame:'Frame #{n} · padLen=0',final_frame:'Final frame · padLen=N',
       flow:'Ethernet → 10 B TLSVPN header → aggregate (Go: tail padLen then seal; Rust: seal then optional empty seq=0 cover frame) → TLS Write',
-      control_note:'Protocol v7 seq=0 frames bypass inner AEAD (still protected by outer TLS). Standalone control frames may use bucket/off padding selected by pad_mode. Kinds: empty=keepalive/cover · 0x01=FEC parity · 0x02=FEC mode (16 B) · 0x07=active-paths bitmap (3 B) · 0x08/0x09=monotonic measurement probe/reply (38 B: epoch/seq/reply_on/3×u64 ns) · 0x0A/0x0B=optional negotiated abs_owd wall-clock probe/reply (42 B, when clock_sync is enabled on both peers). Unknown, malformed, or unnegotiated control frames fail closed.',
+      control_note:'Protocol v7 seq=0 frames bypass inner AEAD (still protected by outer TLS). Standalone control frames may use bucket/off padding selected by pad_mode. Kinds: empty=keepalive/cover · 0x01=FEC parity · 0x02=FEC mode (16 B) · 0x07=active-paths bitmap (3 B) · 0x08/0x09=monotonic measurement probe/reply (38 B: epoch/seq/reply_on/3×u64 ns) · 0x0A/0x0B=optional negotiated abs_owd wall-clock probe/reply (42 B, sharing the epoch/seq prefix with 0x08/0x09; flags bit0 marks peer unsynced; requires clock_sync on both peers). Unknown, malformed, or unnegotiated control frames fail closed.',
     },
     de:{
       kpi_header:'Protokoll-Header',kpi_data_len:'Datenlänge (dataLen)',kpi_pad_len:'Padding-Länge (padLen)',kpi_batch:'Aggregierter Batch',
@@ -48,7 +48,7 @@
       detail_desc:'Tarnbytes werden aus dem prozessinternen 1-MiB-Zufallspool kopiert. Schlüssel stammen aus HKDF-SHA256 mit zufälligem 8-B-Salt; AES-GCM / ChaCha20 nonce = seq(4BE) || salt(8B); XChaCha20 nonce = SHA-256("tlsvpn-xchacha20-nonce-v1" || salt)[0:20] || seq(4BE).',
       batch_limits:'{batch} · weiches Limit 12 KiB · maximaler TLS-Klartext 16 KiB',frame:'Frame #{n} · padLen=0',final_frame:'Letzter Frame · padLen=N',
       flow:'Ethernet → 10-B-TLSVPN-Header → Aggregation (Go: Tail-padLen vor Versiegeln; Rust: Versiegeln, dann optionaler leerer seq=0-Cover-Frame) → TLS Write',
-      control_note:'Protokoll-v7-Frames mit seq=0 umgehen die innere AEAD (weiterhin durch äußeres TLS geschützt). Einzelne Steuerframes nutzen bucket/off gemäß pad_mode. Typen: leer=Keepalive/Cover · 0x01=FEC-Parität · 0x02=FEC-Modus (16 B) · 0x07=active-paths-Bitmap (3 B) · 0x08/0x09=monotone Messprobe/Antwort (38 B: epoch/seq/reply_on/3×u64 ns) · 0x0A/0x0B=optionale ausgehandelte abs_owd-Wandzeit-Probe/Antwort (42 B bei beidseitigem clock_sync). Unbekannte, fehlerhafte oder nicht ausgehandelte Steuerframes trennen fail-closed.',
+      control_note:'Protokoll-v7-Frames mit seq=0 umgehen die innere AEAD (weiterhin durch äußeres TLS geschützt). Einzelne Steuerframes nutzen bucket/off gemäß pad_mode. Typen: leer=Keepalive/Cover · 0x01=FEC-Parität · 0x02=FEC-Modus (16 B) · 0x07=active-paths-Bitmap (3 B) · 0x08/0x09=monotone Messprobe/Antwort (38 B: epoch/seq/reply_on/3×u64 ns) · 0x0A/0x0B=optionale ausgehandelte abs_owd-Wandzeit-Probe/Antwort (42 B, gemeinsames epoch/seq-Präfix mit 0x08/0x09; flags-Bit0 markiert unsynchronisierte Gegenseite bei beidseitigem clock_sync). Unbekannte, fehlerhafte oder nicht ausgehandelte Steuerframes trennen fail-closed.',
     },
     fr:{
       kpi_header:'En-tête du protocole',kpi_data_len:'Longueur des données (dataLen)',kpi_pad_len:'Longueur du padding (padLen)',kpi_batch:'Lot agrégé',
@@ -59,7 +59,7 @@
       detail_desc:'Les octets de camouflage sont copiés depuis le pool aléatoire de 1 Mio du processus. Les clés dérivent de HKDF-SHA256 avec un salt aléatoire de 8 o ; AES-GCM / ChaCha20 nonce = seq(4BE) || salt(8B) ; XChaCha20 nonce = SHA-256("tlsvpn-xchacha20-nonce-v1" || salt)[0:20] || seq(4BE).',
       batch_limits:'{batch} · limite souple 12 Kio · texte clair TLS maximal 16 Kio',frame:'Trame nº {n} · padLen=0',final_frame:'Dernière trame · padLen=N',
       flow:'Ethernet → en-tête TLSVPN de 10 o → agrégation (Go : tail padLen puis scellement ; Rust : scellement puis trame de couverture seq=0 vide optionnelle) → écriture TLS',
-      control_note:'Les trames v7 avec seq=0 contournent l’AEAD interne (protégées par le TLS externe). Les trames de contrôle autonomes utilisent le padding bucket/off via pad_mode. Types : vide=keepalive/couverture · 0x01=parité FEC · 0x02=mode FEC (16 o) · 0x07=bitmap active-paths (3 o) · 0x08/0x09=sonde/réponse monotone (38 o : epoch/seq/reply_on/3×u64 ns) · 0x0A/0x0B=sonde/réponse abs_owd négociée optionnelle (42 o, si clock_sync est actif des deux côtés). Les trames inconnues, invalides ou non négociées sont rejetées fail-closed.',
+      control_note:'Les trames v7 avec seq=0 contournent l’AEAD interne (protégées par le TLS externe). Les trames de contrôle autonomes utilisent le padding bucket/off via pad_mode. Types : vide=keepalive/couverture · 0x01=parité FEC · 0x02=mode FEC (16 o) · 0x07=bitmap active-paths (3 o) · 0x08/0x09=sonde/réponse monotone (38 o : epoch/seq/reply_on/3×u64 ns) · 0x0A/0x0B=sonde/réponse abs_owd négociée optionnelle (42 o, préfixe epoch/seq commun avec 0x08/0x09 ; bit0 de flags signale un pair non synchronisé si clock_sync est actif des deux côtés). Les trames inconnues, invalides ou non négociées sont rejetées fail-closed.',
     },
     ja:{
       kpi_header:'プロトコルヘッダー',kpi_data_len:'データ長 (dataLen)',kpi_pad_len:'パディング長 (padLen)',kpi_batch:'集約バッチ',
@@ -70,7 +70,7 @@
       detail_desc:'カバーバイトはプロセス内の 1 MiB ランダムプールからコピーされます。鍵はランダム 8 B salt を用いた HKDF-SHA256 で派生。AES-GCM / ChaCha20 nonce = seq(4BE) || salt(8B)、XChaCha20 nonce = SHA-256("tlsvpn-xchacha20-nonce-v1" || salt)[0:20] || seq(4BE)。',
       batch_limits:'{batch} · ソフト上限 12 KiB · TLS 平文最大 16 KiB',frame:'フレーム #{n} · padLen=0',final_frame:'最終フレーム · padLen=N',
       flow:'Ethernet → 10 B TLSVPN ヘッダー → 集約（Go：末尾 padLen 確定後に封印、Rust：封印後に任意の空 seq=0 カバーフレーム追加）→ TLS Write',
-      control_note:'プロトコル v7 の seq=0 フレームは内部 AEAD を迂回します（外側 TLS で保護）。単独の制御フレームは pad_mode の bucket/off パディングを使用します。種別：空=キープアライブ/カバー · 0x01=FEC パリティ · 0x02=FEC モード（16 B）· 0x07=active-paths ビットマップ（3 B）· 0x08/0x09=単調時計プローブ/応答（38 B：epoch/seq/reply_on/3×u64 ns）· 0x0A/0x0B=任意交渉の abs_owd 壁時計プローブ/応答（42 B、双方で clock_sync 有効時）。未知・不正・未交渉の制御フレームは fail-closed で切断されます。',
+      control_note:'プロトコル v7 の seq=0 フレームは内部 AEAD を迂回します（外側 TLS で保護）。単独の制御フレームは pad_mode の bucket/off パディングを使用します。種別：空=キープアライブ/カバー · 0x01=FEC パリティ · 0x02=FEC モード（16 B）· 0x07=active-paths ビットマップ（3 B）· 0x08/0x09=単調時計プローブ/応答（38 B：epoch/seq/reply_on/3×u64 ns）· 0x0A/0x0B=任意交渉の abs_owd 壁時計プローブ/応答（42 B、0x08/0x09 と共通の epoch/seq プレフィックス、flags bit0 で対端未同期を表示、双方で clock_sync 有効時）。未知・不正・未交渉の制御フレームは fail-closed で切断されます。',
     }
   };
 
