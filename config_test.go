@@ -779,3 +779,57 @@ func TestExpiredSelfSignedCertIsRegenerated(t *testing.T) {
 		t.Fatalf("regenerated certificate/key pair was not persisted consistently: %v", err)
 	}
 }
+
+
+// TestBrutalRatesPreserveExplicitZero verifies that omitted rates receive defaults,
+// while explicit zero survives load, applyDefaults, save, and reload.
+func TestBrutalRatesPreserveExplicitZero(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		up, down uint64
+	}{
+		{"omitted", `{"mode":"client","addr":"1.2.3.4:4000"}`, 100, 500},
+		{"explicit zero", `{"mode":"client","addr":"1.2.3.4:4000","brutal_up":0,"brutal_down":0}`, 0, 0},
+		{"mixed", `{"mode":"client","addr":"1.2.3.4:4000","brutal_up":0,"brutal_down":250}`, 0, 250},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := writeTempConfig(t, tc.body)
+			cfg, err := loadConfigFile(p)
+			if err != nil { t.Fatal(err) }
+			cfg.applyDefaults()
+			if cfg.BrutalUp != tc.up || cfg.BrutalDown != tc.down {
+				t.Fatalf("loaded rates = %d/%d, want %d/%d", cfg.BrutalUp, cfg.BrutalDown, tc.up, tc.down)
+			}
+			cfg.SourcePath = p
+			if err := SaveConfigFile(cfg); err != nil { t.Fatal(err) }
+			reloaded, err := loadConfigFile(p)
+			if err != nil { t.Fatal(err) }
+			reloaded.applyDefaults()
+			if reloaded.BrutalUp != tc.up || reloaded.BrutalDown != tc.down {
+				t.Fatalf("round-trip rates = %d/%d, want %d/%d", reloaded.BrutalUp, reloaded.BrutalDown, tc.up, tc.down)
+			}
+		})
+	}
+}
+
+func TestBrutalRatesAPIExplicitZero(t *testing.T) {
+	old := &Config{
+		Mode: "client", PSK: "0123456789abcdef0123456789abcdef",
+		Addr: "127.0.0.1:4000",
+	}
+	zero := json.RawMessage(`{"mode":"client","psk":"0123456789abcdef0123456789abcdef","addr":"127.0.0.1:4000","brutal_up":0,"brutal_down":0}`)
+	cfg, _, err := mergeAndValidateConfig(old, zero, nil, nil)
+	if err != nil { t.Fatalf("explicit zero rates rejected: %v", err) }
+	if cfg.BrutalUp != 0 || cfg.BrutalDown != 0 {
+		t.Fatalf("API explicit zero rates normalized to %d/%d", cfg.BrutalUp, cfg.BrutalDown)
+	}
+	omitted := json.RawMessage(`{"mode":"client","psk":"0123456789abcdef0123456789abcdef","addr":"127.0.0.1:4000"}`)
+	cfg, _, err = mergeAndValidateConfig(old, omitted, nil, nil)
+	if err != nil { t.Fatalf("omitted rates rejected: %v", err) }
+	if cfg.BrutalUp != 100 || cfg.BrutalDown != 500 {
+		t.Fatalf("omitted rates defaults = %d/%d, want 100/500", cfg.BrutalUp, cfg.BrutalDown)
+	}
+}
+

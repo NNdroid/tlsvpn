@@ -136,25 +136,39 @@ func isRttProbeFrame(payload []byte) bool {
 	return k == controlKindRttProbe || k == controlKindRttReply
 }
 
-// patchRttProbeSendTS 发送 goroutine 在 Write 前写入发送时间戳（固定偏移）。
-// 仅探针（0x03）需要；回包（0x04）保留回显值。sendBuffer 为 appendPaddedFrame
-// 输出，探针载荷起点 = 10（帧头）。
+// RTT timestamps are echoed back to the originating endpoint, so they can use
+// a process-local monotonic epoch. This avoids wall-clock steps contaminating RTT.
+var rttMonotonicEpoch = time.Now()
+
+func monotonicProbeNS(now time.Time) uint64 {
+	d := now.Sub(rttMonotonicEpoch)
+	if d <= 0 {
+		return 1
+	}
+	return uint64(d)
+}
+
+// patchRttProbeSendTS writes a process-local monotonic timestamp. The peer only
+// echoes this field; it must never compare it with its own clock.
 func patchRttProbeSendTS(sendBuffer []byte, now time.Time) {
 	off := 10 + rttProbeOffSendTS
 	if off+8 > len(sendBuffer) {
 		return
 	}
-	binary.BigEndian.PutUint64(sendBuffer[off:off+8], uint64(now.UnixNano()))
+	binary.BigEndian.PutUint64(sendBuffer[off:off+8], monotonicProbeNS(now))
 }
 
 // rttProbeFrame 读循环 → 调度 goroutine 的投递结构。
 type rttProbeFrame struct {
-	kind    byte
-	nonce   uint32
-	replyOn uint32
-	sendTS  uint64
-	srcConn int       // 该帧到达的连接 index（读循环已知）
-	recvAt  time.Time // 读循环接收时刻（精确 RTT 测量）
+	kind        byte
+	epoch       uint32
+	nonce       uint32
+	replyOn     uint32
+	sendTS     uint64
+	peerRecvNS uint64
+	peerSendNS uint64
+	srcConn    int
+	recvAt      time.Time
 }
 
 type pendingProbe struct {
@@ -196,6 +210,12 @@ type rttProbeScheduler struct {
 	// （断线重拨/网络切换）时清 decay 键，防止新连接继承旧连接的时延地板。
 	lastBackend map[int]*Backend
 	nonce       uint32
+	epoch       uint32 // 本端发起探针流的 session epoch，隔离重连前的迟到回包
+	inboundSeq  directionalSequenceTracker
+	returnSeq   directionalSequenceTracker
+	inboundVariation map[int]*directionalVariationTracker
+	forwardVariation map[int]*directionalVariationTracker
+	reverseVariation map[int]*directionalVariationTracker
 	rotate      int // 生成集轮转游标
 	burst       int // 剩余收敛爆发轮数（kick/重拨时置满，每轮递减）
 	refConn     int
@@ -224,9 +244,16 @@ func newRttProbeScheduler(ctx context.Context, resolveConn func(int) *Backend, a
 		recentN:      make(map[[2]uint32]int, 32),
 		lastBackend:  make(map[int]*Backend, 8),
 		nonce:        0,
+		epoch:        uint32(mathrand.Uint64()),
+		inboundSeq:   newDirectionalSequenceTracker(),
+		returnSeq:    newDirectionalSequenceTracker(),
+		inboundVariation: make(map[int]*directionalVariationTracker),
+		forwardVariation: make(map[int]*directionalVariationTracker),
+		reverseVariation: make(map[int]*directionalVariationTracker),
 		replies:      make(chan rttProbeFrame, 64),
 		kickCh:       make(chan struct{}, 1),
 	}
+	if s.epoch == 0 { s.epoch = 1 }
 	s.timer = time.NewTimer(rttProbeBaseInterval)
 	s.timerCh = s.timer.C
 	return s
@@ -251,15 +278,14 @@ func (s *rttProbeScheduler) stop() { s.cancel() }
 
 // onFrame 读循环回调（在物理连接读 goroutine 内调用，必须非阻塞）。
 func (s *rttProbeScheduler) onFrame(payload []byte, srcConn int) {
-	if !isRttProbeFrame(payload) {
-		return
-	}
-	kind, nonce, replyOn, sendTS, err := parseRttProbeFrame(payload)
+	recvAt := time.Now()
+	fr, err := parseMeasurementProbeFrame(payload)
 	if err != nil {
 		return
 	}
 	select {
-	case s.replies <- rttProbeFrame{kind: kind, nonce: nonce, replyOn: replyOn, sendTS: sendTS, srcConn: srcConn, recvAt: time.Now()}:
+	case s.replies <- rttProbeFrame{kind: fr.kind, epoch: fr.epoch, nonce: fr.sequence, replyOn: fr.replyOn,
+		sendTS: fr.sendNS, peerRecvNS: fr.peerRecvNS, peerSendNS: fr.peerSendNS, srcConn: srcConn, recvAt: recvAt}:
 	default:
 		// 通道满则丢弃该帧；探针可容忍偶发丢失（下一轮补测）。
 	}
@@ -273,6 +299,7 @@ func (s *rttProbeScheduler) run() {
 		case <-s.ctx.Done():
 			return
 		case <-s.kickCh:
+			s.sweepDirectionalLoss()
 			if s.enabled.Load() {
 				// kick 语义=拓扑可能变了（后端注册/stall 恢复）：置满收敛爆发，
 				// 让新路径的全生成集在数百毫秒内覆盖，而不是等轮转 ~2.5s。
@@ -281,12 +308,13 @@ func (s *rttProbeScheduler) run() {
 			}
 			s.resetTimer()
 		case <-s.timerCh:
+			s.sweepDirectionalLoss()
 			if s.enabled.Load() {
 				s.issueRound()
 			}
 			s.resetTimer()
 		case fr := <-s.replies:
-			if fr.kind == controlKindRttProbe {
+			if fr.kind == controlKindMeasurementProbe {
 				s.respond(fr)
 			} else {
 				s.absorb(fr)
@@ -303,7 +331,7 @@ func (s *rttProbeScheduler) resetTimer() {
 	}
 	// 排空可能已到期的旧值：kick 分支在定时器未触发时到来，若 issueRound 处理
 	// 期间定时器已到期，旧到期值滞留 channel buffer，Reset 不会移除它——下一轮
-	// select 会立刻收到并多打一轮探针（与 clockOffsetScheduler.resetTimer 同纪律）。
+	// select 会立刻收到并多打一轮探针；这里显式排空旧到期事件。
 	select {
 	case <-s.timer.C:
 	default:
@@ -406,23 +434,33 @@ func (s *rttProbeScheduler) emitProbe(srcConn, replyOn int) {
 	if b == nil || b.probeCh == nil {
 		return
 	}
-	s.nonce++
-	if s.nonce == 0 {
-		s.nonce++
+	var rolled bool
+	s.epoch, s.nonce, rolled = nextMeasurementIdentity(s.epoch, s.nonce)
+	if rolled {
+		clear(s.pending)
 	}
 	nonce := s.nonce
 	s.pending[nonce] = pendingProbe{srcConn: srcConn, replyOn: replyOn, issued: time.Now()}
 	s.sweepPending()
-	payload := appendRttProbeFrame(nil, nonce, uint32(replyOn))
+	payload := appendMeasurementProbeFrame(nil, s.epoch, nonce, uint32(replyOn))
 	select {
 	case b.probeCh <- payload:
 	default:
-		// 通道满：放弃本次探针，移除 pending。
+		// Local queue pressure, not a network loss event.
+		b.probeRequestEnqueueRejects.Add(1)
 		delete(s.pending, nonce)
 	}
 }
 
 // sweepPending 清理过期/超量 pending。
+func (s *rttProbeScheduler) sweepDirectionalLoss() {
+	now := time.Now()
+	s.inboundSeq.sweep(now)
+	s.returnSeq.sweep(now)
+	s.publishSequenceSnapshot(s.inboundSeq.stats, true)
+	s.publishSequenceSnapshot(s.returnSeq.stats, false)
+}
+
 func (s *rttProbeScheduler) sweepPending() {
 	now := time.Now()
 	for nonce, p := range s.pending {
@@ -451,21 +489,69 @@ func (s *rttProbeScheduler) sweepPending() {
 
 // respond 收到对端探针请求：按 reply_on 把回包注入目标连接。
 func (s *rttProbeScheduler) respond(fr rttProbeFrame) {
+	recvNS := monotonicProbeNS(fr.recvAt)
+	s.inboundSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
+	s.inboundSeq.sweep(fr.recvAt)
+	s.publishSequenceSnapshot(s.inboundSeq.stats, true)
+	tr := s.inboundVariation[fr.srcConn]
+	if tr == nil {
+		tr = &directionalVariationTracker{}
+		s.inboundVariation[fr.srcConn] = tr
+	}
+	tr.observe(fr.epoch, fr.nonce, fr.sendTS, recvNS)
+	if b := s.resolveConn(fr.srcConn); b != nil {
+		b.rxProbeDelayVariationNS.Store(tr.lastNS)
+		b.rxProbeDelayVariationEWMANS.Store(tr.ewmaNS)
+		b.rxProbeDelayVariationSamples.Store(tr.count)
+	}
 	b := s.resolveConn(int(fr.replyOn))
 	if b == nil || b.probeCh == nil {
 		return
 	}
-	payload := appendRttReplyFrame(nil, uint64(fr.nonce), fr.sendTS)
+	payload := appendMeasurementReplyFrame(nil, fr.epoch, fr.nonce, fr.sendTS, recvNS)
 	select {
 	case b.probeCh <- payload:
 	default:
+		// Local queue pressure, not a network loss event.
+		b.probeReplyEnqueueRejects.Add(1)
+	}
+}
+
+func (s *rttProbeScheduler) publishSequenceSnapshot(snapshot directionalSequenceSnapshot, peerProbe bool) {
+	total := snapshot.Received + snapshot.Lost
+	lossPPM := uint64(0)
+	if total > 0 {
+		lossPPM = uint64(float64(snapshot.Lost) / float64(total) * 1_000_000)
+	}
+	for _, idx := range s.activeConns() {
+		b := s.resolveConn(idx)
+		if b == nil {
+			continue
+		}
+		if peerProbe {
+			b.peerProbeLossPPM.Store(lossPPM)
+			b.peerProbeReceived.Store(snapshot.Received)
+			b.peerProbeLost.Store(snapshot.Lost)
+			b.peerProbeDuplicates.Store(snapshot.Duplicates)
+			b.peerProbeReordered.Store(snapshot.Reordered)
+			b.peerProbeLate.Store(snapshot.Late)
+			b.peerProbePending.Store(snapshot.Pending)
+		} else {
+			b.replyProbeLossPPM.Store(lossPPM)
+			b.replyProbeReceived.Store(snapshot.Received)
+			b.replyProbeLost.Store(snapshot.Lost)
+			b.replyProbeDuplicates.Store(snapshot.Duplicates)
+			b.replyProbeReordered.Store(snapshot.Reordered)
+			b.replyProbeLate.Store(snapshot.Late)
+			b.replyProbePending.Store(snapshot.Pending)
+		}
 	}
 }
 
 // absorb 收到回包：查 nonce、算 RTT、更新 decayed-min、重算 fwd/ret。
 func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 	p, ok := s.pending[fr.nonce]
-	if !ok {
+	if !ok || fr.epoch != s.epoch {
 		return
 	}
 	delete(s.pending, fr.nonce)
@@ -474,9 +560,34 @@ func (s *rttProbeScheduler) absorb(fr rttProbeFrame) {
 	if b := s.resolveConn(p.srcConn); b != nil {
 		b.probeTimeoutStreak.Store(0)
 	}
-	recvNS := uint64(fr.recvAt.UnixNano())
-	if fr.sendTS == 0 || fr.sendTS > recvNS {
-		return // 无有效 send_ts 或时钟异常，丢弃
+	recvNS := monotonicProbeNS(fr.recvAt)
+	if fr.sendTS == 0 || fr.sendTS > recvNS || fr.peerRecvNS == 0 || fr.peerSendNS == 0 {
+		return // 无有效配对时间戳，丢弃
+	}
+	s.returnSeq.observe(fr.epoch, fr.nonce, fr.recvAt)
+	s.returnSeq.sweep(fr.recvAt)
+	s.publishSequenceSnapshot(s.returnSeq.stats, false)
+	fwd := s.forwardVariation[p.srcConn]
+	if fwd == nil {
+		fwd = &directionalVariationTracker{}
+		s.forwardVariation[p.srcConn] = fwd
+	}
+	fwd.observe(fr.epoch, fr.nonce, fr.sendTS, fr.peerRecvNS)
+	if b := s.resolveConn(p.srcConn); b != nil {
+		b.txDelayVariationNS.Store(fwd.lastNS)
+		b.txDelayVariationEWMANS.Store(fwd.ewmaNS)
+		b.txDelayVariationSamples.Store(fwd.count)
+	}
+	ret := s.reverseVariation[p.replyOn]
+	if ret == nil {
+		ret = &directionalVariationTracker{}
+		s.reverseVariation[p.replyOn] = ret
+	}
+	ret.observe(fr.epoch, fr.nonce, fr.peerSendNS, recvNS)
+	if b := s.resolveConn(p.replyOn); b != nil {
+		b.rxReplyDelayVariationNS.Store(ret.lastNS)
+		b.rxReplyDelayVariationEWMANS.Store(ret.ewmaNS)
+		b.rxReplyDelayVariationSamples.Store(ret.count)
 	}
 	rtt := recvNS - fr.sendTS
 	if rtt == 0 {
@@ -502,7 +613,7 @@ func (s *rttProbeScheduler) updateRecent(src, dst uint32, sampleNS uint64) {
 	prev := s.recent[key]
 	if n == 1 || prev == 0 {
 		// 首样本只建立基线不产出 typical：单个样本可能是离群值，等第二个样本
-		// 校准后才让 recent 参与排名（与 clockOffsetMinSamples 同思路）。
+		// 校准后才让 recent 参与排名，避免单个离群样本主导路径排序。
 		s.recent[key] = sampleNS
 		s.recentDev[key] = 0
 		return
@@ -579,9 +690,9 @@ func (s *rttProbeScheduler) recomputeAll() {
 
 	// 相对时延分解：decay[(i,ref)]=F_i+B_ref 中 B_ref 是公共常数，在去程选路的
 	// argmin 里抵消；decay[(ref,i)]=F_ref+B_i 中 F_ref 同理。不假设任何连接对称
-	// 或相互相等，绝对单程不对称（去直回绕）免疫。θ 探针（0x05/0x06）仅作两端
-	// 时钟偏移的观测展示，不参与分解——绝对分解欠定（2N 方程对 2N+1 未知数），
-	// 强行代入会产生 259/5 这类物理不可能的伪值。
+	// 或相互相等，因此对去程/回程路径不对称保持有效。v7 不做跨主机时钟偏移
+	// 校准，也不声称得到绝对单向时延；配对探针只计算固定时钟偏移可抵消的
+	// 方向时延变化量。
 	//
 	// 双路发布：原始有符号相对量（可负）供选路，δ 抬升非负副本供面板显示。
 	// δ 只进显示——选路回退链（min_rtt/2、SRTT/2）不带 δ，混排时不抵消会

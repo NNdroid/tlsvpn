@@ -253,19 +253,45 @@ type schedulerConnJSON struct {
 	// 路径疑似黑洞，选路层已按 probeTimeoutPenaltyUS 施加罚时（体现在
 	// rank_key_us 抬升）。仅观测，不在 TLSVPN 线上。
 	ProbeTimeoutStreak uint32 `json:"probe_timeout_streak,omitempty"`
+	// Local probe queue admission failures, kept separate from directional network loss.
+	ProbeRequestEnqueueRejects uint64 `json:"probe_request_enqueue_rejects,omitempty"`
+	ProbeReplyEnqueueRejects   uint64 `json:"probe_reply_enqueue_rejects,omitempty"`
 	// ProbeAtMs 最近一次发布 fwd/ret 的 unix 毫秒；0=尚未收敛。面板据此显示
 	// "上次计算时间"。仅观测，不在 TLSVPN 线上。
 	ProbeAtMs uint64 `json:"probe_at_ms,omitempty"`
-	// ClockOffsetNS 双向时钟偏移探针解出的时钟偏移 θ（ns，客户端视角相对服务端）。
-	// 非零表示 θ 已收敛，去/回程不对称度已被解出（fwd+ret=RTT 严格自洽）；
-	// 0=未收敛（仍走锚定法 + δ）。仅观测，不在 TLSVPN 线上。
-	ClockOffsetNS int64 `json:"clock_offset_ns,omitempty"`
-	// ClockOffsetUncUS θ 的残余不确定度（µs）。越大表示两端时钟/路径抖动越大，
-	// 0=尚未收敛。仅观测，不在 TLSVPN 线上。
-	ClockOffsetUncUS uint64 `json:"clock_offset_unc_us,omitempty"`
-	// ClockOffsetConverged θ 是否可信（样本充分且不确定度在阈内）。面板据此
-	// 显示"虚拟时钟已同步"状态。仅观测，不在 TLSVPN 线上。
-	ClockOffsetConverged bool `json:"clock_offset_converged,omitempty"`
+	AbsoluteOneWayDelayAvailable bool   `json:"absolute_one_way_delay_available"`
+	ClockCalibrationState        string `json:"clock_calibration_state"`
+
+	// Protocol-v7 delay variation is a signed interval-delta measurement, not
+	// absolute one-way delay. tx is local-send→peer-receive; rx_probe is peer
+	// probe-send→local-receive; rx_reply is peer reply-send→local-receive.
+	TxDelayVariationNS          int64  `json:"tx_delay_variation_ns,omitempty"`
+	TxDelayVariationEWMANS      int64  `json:"tx_delay_variation_ewma_ns,omitempty"`
+	TxDelayVariationSamples     uint64 `json:"tx_delay_variation_samples,omitempty"`
+	RxProbeDelayVariationNS     int64  `json:"rx_probe_delay_variation_ns,omitempty"`
+	RxProbeDelayVariationEWMANS int64  `json:"rx_probe_delay_variation_ewma_ns,omitempty"`
+	RxProbeDelayVariationSamples uint64 `json:"rx_probe_delay_variation_samples,omitempty"`
+	RxReplyDelayVariationNS    int64  `json:"rx_reply_delay_variation_ns,omitempty"`
+	RxReplyDelayVariationEWMANS int64  `json:"rx_reply_delay_variation_ewma_ns,omitempty"`
+	RxReplyDelayVariationSamples uint64 `json:"rx_reply_delay_variation_samples,omitempty"`
+
+	// Sequence loss is session-global (not per physical path); the same aggregate
+	// counters are copied into each connection row to avoid false per-path gaps.
+	PeerProbeLossPPM      uint64 `json:"peer_probe_loss_ppm,omitempty"`
+	PeerProbeReceived     uint64 `json:"peer_probe_received,omitempty"`
+	PeerProbeLost         uint64 `json:"peer_probe_lost,omitempty"`
+	PeerProbeDuplicates   uint64 `json:"peer_probe_duplicates,omitempty"`
+	PeerProbeReordered    uint64 `json:"peer_probe_reordered,omitempty"`
+	PeerProbeLate         uint64 `json:"peer_probe_late,omitempty"`
+	PeerProbePending      uint64 `json:"peer_probe_pending,omitempty"`
+	ReplyProbeLossPPM     uint64 `json:"reply_probe_loss_ppm,omitempty"`
+	ReplyProbeReceived    uint64 `json:"reply_probe_received,omitempty"`
+	ReplyProbeLost        uint64 `json:"reply_probe_lost,omitempty"`
+	ReplyProbeDuplicates  uint64 `json:"reply_probe_duplicates,omitempty"`
+	ReplyProbeReordered   uint64 `json:"reply_probe_reordered,omitempty"`
+	ReplyProbeLate        uint64 `json:"reply_probe_late,omitempty"`
+	ReplyProbePending     uint64 `json:"reply_probe_pending,omitempty"`
+
 	// Eligible 该路径是否落在本批资格包络内（true=进入候选集参与排名）。
 	// false 表示被 buildEligibleCandidates 排除，ExcludeReason 给出原因。
 	// 面板据此把"去程最快却待命"解释成包络外，而不是选路 bug。
@@ -432,7 +458,34 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 		RetOneWayUS:        b.retOneWayUS.Load(),
 		MinRttUS:           minRTT,
 		ProbeAtMs:          b.probeUpdatedAt.Load(),
-		ProbeTimeoutStreak: b.probeTimeoutStreak.Load(),
+		AbsoluteOneWayDelayAvailable: false,
+		ClockCalibrationState:        "unavailable",
+		ProbeTimeoutStreak:          b.probeTimeoutStreak.Load(),
+		ProbeRequestEnqueueRejects: b.probeRequestEnqueueRejects.Load(),
+		ProbeReplyEnqueueRejects:   b.probeReplyEnqueueRejects.Load(),
+		TxDelayVariationNS:           b.txDelayVariationNS.Load(),
+		TxDelayVariationEWMANS:       b.txDelayVariationEWMANS.Load(),
+		TxDelayVariationSamples:      b.txDelayVariationSamples.Load(),
+		RxProbeDelayVariationNS:      b.rxProbeDelayVariationNS.Load(),
+		RxProbeDelayVariationEWMANS:  b.rxProbeDelayVariationEWMANS.Load(),
+		RxProbeDelayVariationSamples: b.rxProbeDelayVariationSamples.Load(),
+		RxReplyDelayVariationNS:      b.rxReplyDelayVariationNS.Load(),
+		RxReplyDelayVariationEWMANS:  b.rxReplyDelayVariationEWMANS.Load(),
+		RxReplyDelayVariationSamples: b.rxReplyDelayVariationSamples.Load(),
+		PeerProbeLossPPM:             b.peerProbeLossPPM.Load(),
+		PeerProbeReceived:            b.peerProbeReceived.Load(),
+		PeerProbeLost:                b.peerProbeLost.Load(),
+		PeerProbeDuplicates:          b.peerProbeDuplicates.Load(),
+		PeerProbeReordered:           b.peerProbeReordered.Load(),
+		PeerProbeLate:                b.peerProbeLate.Load(),
+		PeerProbePending:             b.peerProbePending.Load(),
+		ReplyProbeLossPPM:            b.replyProbeLossPPM.Load(),
+		ReplyProbeReceived:           b.replyProbeReceived.Load(),
+		ReplyProbeLost:               b.replyProbeLost.Load(),
+		ReplyProbeDuplicates:         b.replyProbeDuplicates.Load(),
+		ReplyProbeReordered:          b.replyProbeReordered.Load(),
+		ReplyProbeLate:               b.replyProbeLate.Load(),
+		ReplyProbePending:            b.replyProbePending.Load(),
 		GroupMinRttUS:      b.schedEnvMinRttUS.Load(),
 		GroupMaxRttUS:      b.schedEnvMaxRttUS.Load(),
 		GroupFwdFloorUS:    b.schedEnvFwdFloorUS.Load(),
@@ -482,14 +535,6 @@ func schedulerSnapshot(b *Backend) schedulerConnJSON {
 	}
 	snap.RetCongestUS = b.retCongestUS.Load()
 	snap.GroupRetWindowUS = b.schedEnvRetWindowUS.Load()
-	// 时钟偏移 θ/U：仅当注入且已收敛时暴露，面板据此显示"虚拟时钟已同步"。
-	if b.clockOffsetTheta != nil {
-		if th, unc, ok := b.clockOffsetTheta(); ok {
-			snap.ClockOffsetNS = th
-			snap.ClockOffsetUncUS = unc
-			snap.ClockOffsetConverged = true
-		}
-	}
 	return snap
 }
 

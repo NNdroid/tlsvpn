@@ -15,11 +15,12 @@ import (
 // v5 adds the 0x07 active-paths control frame: each side periodically
 // broadcasts the connIndex bitmap its scheduler currently selected, so the
 // peer's dashboard can mark the peer-active connections. Unknown control kinds
-// tear down the session by design, so mixed v5/v6 pairs will not connect;
+// tear down the session by design, so mixed v6/v7 pairs will not connect;
 // upgrade both ends together.
 // v6 authenticates every successful HandshakeResp field with a distinct TLS exporter label.
+// v7 defines directional measurement probe/reply frames with monotonic sender timestamps.
 // Both peers must upgrade together; clients reject missing or invalid server proofs.
-const protocolVersion = 6
+const protocolVersion = 7
 
 const (
 	controlKindFECParity   byte = 0x01
@@ -59,8 +60,7 @@ func parseControlKind(payload []byte) (byte, error) {
 	}
 	switch payload[0] {
 	case controlKindFECParity, controlKindFECMode, controlKindActivePaths,
-		controlKindRttProbe, controlKindRttReply,
-		controlKindClockProbe, controlKindClockReply:
+		controlKindMeasurementProbe, controlKindMeasurementReply:
 		return payload[0], nil
 	default:
 		return 0, fmt.Errorf("unsupported control kind 0x%02x", payload[0])

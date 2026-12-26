@@ -703,6 +703,16 @@ func mergeAndValidateConfig(old *Config, posted json.RawMessage, srv *Server, cl
 	// mode 只固定 SourcePath 不固定会把错误角色持久化进配置文件——下次重启
 	// 服务端/客户端身份静默互换。运行中配置恒有 mode；old.Mode 为空（单元测试
 	// 构造的裸配置）时不固定，交由 Validate 按提交值校验。
+	var brutalPresence struct {
+		BrutalUp   *uint64 `json:"brutal_up"`
+		BrutalDown *uint64 `json:"brutal_down"`
+	}
+	if err := json.Unmarshal(posted, &brutalPresence); err != nil {
+		return nil, nil, fmt.Errorf("invalid config: %v", err)
+	}
+	newCfg.brutalUpSet = brutalPresence.BrutalUp != nil
+	newCfg.brutalDownSet = brutalPresence.BrutalDown != nil
+
 	newCfg.SourcePath = old.SourcePath
 	if old.Mode != "" {
 		newCfg.Mode = old.Mode

@@ -6,8 +6,8 @@ import (
 )
 
 func TestProtocolV3VersionAndControlKinds(t *testing.T) {
-	if protocolVersion != 6 {
-		t.Fatalf("protocolVersion=%d want=6 (v6: TLS exporter-authenticated HandshakeResp)", protocolVersion)
+	if protocolVersion != 7 {
+		t.Fatalf("protocolVersion=%d want=7 (v7: directional measurement frames)", protocolVersion)
 	}
 	for _, kind := range []byte{controlKindActivePaths} {
 		got, err := parseControlKind([]byte{kind})
@@ -33,10 +33,15 @@ func TestProtocolV3VersionAndControlKinds(t *testing.T) {
 	if isActivePathsFrame(appendRttProbeFrame(nil, 1, 2)) {
 		t.Fatal("misidentified rtt probe as active-paths frame")
 	}
-	for _, kind := range []byte{controlKindFECParity, controlKindFECMode, controlKindRttProbe, controlKindRttReply, controlKindClockProbe, controlKindClockReply} {
+	for _, kind := range []byte{controlKindFECParity, controlKindFECMode, controlKindMeasurementProbe, controlKindMeasurementReply} {
 		got, err := parseControlKind([]byte{kind})
 		if err != nil || got != kind {
 			t.Fatalf("kind=0x%02x got=0x%02x err=%v", kind, got, err)
+		}
+	}
+	for _, retired := range []byte{0x03, 0x04, 0x05, 0x06} {
+		if _, err := parseControlKind([]byte{retired}); err == nil {
+			t.Fatalf("retired v6 control kind 0x%02x was accepted in v7", retired)
 		}
 	}
 	if _, err := parseControlKind([]byte{0x7f}); err == nil {
@@ -67,6 +72,11 @@ func TestProtocolV3DecoderRejectsUnknownOrMalformedControls(t *testing.T) {
 	d := NewFECDecoder(4, nil, nil)
 	if err := d.OnControl([]byte{0x7f, 1, 2, 3}); err == nil {
 		t.Fatal("unknown typed control was silently ignored")
+	}
+	for _, retired := range []byte{0x03, 0x04, 0x05, 0x06} {
+		if err := d.OnControl([]byte{retired}); err == nil {
+			t.Fatalf("retired v6 control kind 0x%02x was silently consumed by FEC", retired)
+		}
 	}
 	bad := appendFECModeControl(nil, fecModeControl{Generation: 1, Op: fecControlSuspend, Boundary: 5})
 	bad[2] = 1 // flags are reserved and MUST be zero in v3.

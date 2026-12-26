@@ -2,8 +2,8 @@ package main
 
 // 会话级控制平面分流（RX seq=0 typed control）。
 //
-// 为什么在 FEC 门控之前分流而不是统一进数据管线：0x07 active-paths、0x03/0x04
-// RTT 探针、0x05/0x06 时钟偏移都是旁路控制信号——不参与保序、重排与 FEC 恢复，
+// 为什么在 FEC 门控之前分流而不是统一进数据管线：0x07 active-paths 和 v7
+// 0x08/0x09 配对测量探针都是旁路控制信号——不参与保序、重排与 FEC 恢复，
 // 且在未协商 FEC 的会话上同样存在。放进门控之后的统一分发，无 FEC 会话会把
 // 合法控制帧判成协议违规断链。而未被本分流器认领的 typed control 仍交门控按
 // 协议违规处理（fail-closed：未知 kind、kind 匹配但载荷畸形、或对应平面未协商
@@ -25,7 +25,7 @@ type peerBitmapSink interface {
 // 返回 true = 帧已被认领并消费完毕（调用方归还缓冲即可）；false = 无匹配处理
 // 器（含 kind 匹配但载荷畸形、或对应控制平面未协商），调用方必须交 FEC 门控
 // 按协议违规断链——绝不能静默吞掉，否则协议混乱不可见。
-func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, clock *clockOffsetScheduler, sink peerBitmapSink) bool {
+func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, sink peerBitmapSink) bool {
 	if len(frame) == 0 {
 		return false
 	}
@@ -36,16 +36,14 @@ func dispatchControlFrame(frame []byte, connIndex int, rtt *rttProbeScheduler, c
 			sink.applyPeerActiveBitmap(bm)
 		}
 		return ok // 长度畸形的 0x07 不认领：交门控断链，与其它未知载荷同待遇
-	case controlKindRttProbe, controlKindRttReply:
-		if rtt != nil && isRttProbeFrame(frame) {
+	case controlKindMeasurementProbe, controlKindMeasurementReply:
+		if rtt != nil && isMeasurementProbeFrame(frame) {
 			rtt.onFrame(frame, connIndex)
 			return true
 		}
-	case controlKindClockProbe, controlKindClockReply:
-		if clock != nil && isClockOffsetFrame(frame) {
-			clock.onFrame(frame, connIndex)
-			return true
-		}
+	case controlKindRttProbe, controlKindRttReply:
+		// v7 不再发出 v6 RTT 探针；旧 kind 不作为兼容路径接受。
+		return false
 	}
 	// 0x01/0x02（FEC parity/mode）与其余未知 kind 不在此认领：前者属于 FEC
 	// 会话管线（门控后按协商状态分发），后者按违规断链。

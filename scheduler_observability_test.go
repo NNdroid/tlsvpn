@@ -164,6 +164,12 @@ func TestWebUISchedObservabilityContract(t *testing.T) {
 		"s.ret_congest_us",
 		"s.group_ret_window_us",
 		"s.rtt_mode",
+		"s.tx_delay_variation_ewma_ns",
+		"s.rx_probe_delay_variation_ewma_ns",
+		"s.rx_reply_delay_variation_ewma_ns",
+		"s.peer_probe_loss_ppm",
+		"s.reply_probe_loss_ppm",
+		"s.absolute_one_way_delay_available",
 		"function schedulerTip(r)",
 		"function renderSchedLog(data)",
 		"function schedLogEntries(data)",
@@ -180,6 +186,16 @@ func TestWebUISchedObservabilityContract(t *testing.T) {
 	mc := readWebUIAsset(t, "webui/metric-corrections.js")
 	if !strings.Contains(mc, "s.probe_timeout_streak") || !strings.Contains(mc, "probe_to_tip") {
 		t.Error("webui/metric-corrections.js 缺少探针超时警告渲染")
+	}
+	for _, want := range []string{
+		"s.tx_delay_variation_ewma_ns",
+		"s.rx_probe_delay_variation_ewma_ns",
+		"s.rx_reply_delay_variation_ewma_ns",
+		"s.absolute_one_way_delay_available",
+	} {
+		if !strings.Contains(mc, want) {
+			t.Errorf("metric-corrections.js 缺少 v7 测量字段 %q", want)
+		}
 	}
 	// 展开态保持：renderSchedLog 每轮轮询整段 innerHTML 重建 details，若不把 open
 	// 属性带回，用户点开 2 秒后就被折回收起（表现为"自动隐藏"）。
@@ -221,6 +237,7 @@ func TestWebUISchedObservabilityContract(t *testing.T) {
 	// 探针超时标签/提示与有效地板标签各一份。
 	for _, want := range []string{
 		"probe_to_tip:'", "probe_to:'", "ov.eff = ",
+		"owd_unavailable:'", "delta_tx:'", "delta_rx_probe:'", "delta_rx_reply:'", "peer_loss:'", "reply_loss:'",
 	} {
 		if got := strings.Count(i18n, want); got != 6 {
 			t.Errorf("i18n.js %s 出现 %d 次 want=6（六个 locale 补丁块各一份）", want, got)
@@ -255,6 +272,9 @@ func TestSchedConnJSONObservabilityFields(t *testing.T) {
 	b8.retCongestUS.Store(28_000)
 	b8.schedEnvRetWindowUS.Store(20_000)
 	b8.schedFlags.Store(schedFlagRttMode)
+	b9 := testAdaptiveBackend(10_000)
+	b9.probeRequestEnqueueRejects.Store(7)
+	b9.probeReplyEnqueueRejects.Store(11)
 
 	cases := []struct {
 		name string
@@ -277,6 +297,8 @@ func TestSchedConnJSONObservabilityFields(t *testing.T) {
 		{"ret_congest", schedulerSnapshot(b8), `"ret_congest_us":28000`},
 		{"ret_window", schedulerSnapshot(b8), `"group_ret_window_us":20000`},
 		{"rtt_mode", schedulerSnapshot(b8), `"rtt_mode":true`},
+		{"probe_request_enqueue_rejects", schedulerSnapshot(b9), `"probe_request_enqueue_rejects":7`},
+		{"probe_reply_enqueue_rejects", schedulerSnapshot(b9), `"probe_reply_enqueue_rejects":11`},
 	}
 	for _, tc := range cases {
 		out, err := json.Marshal(tc.snap)

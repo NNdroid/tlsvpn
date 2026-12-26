@@ -72,7 +72,6 @@ type handshakeResp struct {
 	FEC             bool            `json:"fec,omitempty"`
 	FecGroup        int             `json:"fec_group,omitempty"`
 	RTTProbe        bool            `json:"rtt_probe,omitempty"`
-	ClockOffset     bool            `json:"clock_offset,omitempty"`
 	Encrypt         bool            `json:"encrypt,omitempty"`
 	EncAlgo         int             `json:"enc_algo,omitempty"`
 	EncSalt         string          `json:"enc_salt,omitempty"`
@@ -331,7 +330,7 @@ func main() {
 		fatalf("export TLS keying material: %v", err)
 	}
 	req := handshakeReq{
-		ProtocolVersion: 6,
+		ProtocolVersion: 7,
 		ClientInstance:  hex.EncodeToString(instance[:]),
 		ClientID:        clientID(*mac, *psk),
 		PSK:             pskProofHex(*psk, exporter),
@@ -365,8 +364,8 @@ func main() {
 	if !resp.Success {
 		fatalf("handshake rejected: %s", resp.Message)
 	}
-	if resp.ProtocolVersion != 6 || resp.SessionEpoch == 0 {
-		fatalf("server lacks protocol-v6 authenticated key epochs: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
+	if resp.ProtocolVersion != 7 || resp.SessionEpoch == 0 {
+		fatalf("server lacks protocol-v7 directional measurement protocol: version=%d epoch=%d", resp.ProtocolVersion, resp.SessionEpoch)
 	}
 	responseState := conn.ConnectionState()
 	serverExporter, exportErr := (&responseState).ExportKeyingMaterial(serverProofLabel, nil, serverProofLen)

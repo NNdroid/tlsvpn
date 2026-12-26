@@ -54,6 +54,9 @@ type Backend struct {
 	// case 处理，用 appendPaddedFrame 桶填充写出以消除流量特征）。0x07
 	// active-paths 帧同路投递。
 	probeCh chan []byte
+	// Local bounded-queue admission failures; these are not network packet loss.
+	probeRequestEnqueueRejects atomic.Uint64
+	probeReplyEnqueueRejects   atomic.Uint64
 	// connIndex 双端同步的握手槽位编号（RegisterOwnedBackend 传入）；-1=无槽位
 	// 语义（本机 TAP），不参与对端活跃位图。
 	connIndex int
@@ -76,6 +79,34 @@ type Backend struct {
 	// 地板，δ 抬升非负）——仅供面板/快照显示。0=未收敛。由 rttProbeScheduler 发布。
 	fwdOneWayUS atomic.Uint64
 	retOneWayUS atomic.Uint64
+
+	// Protocol-v7 directional variation, separated by the actual measurement leg.
+	txDelayVariationNS        atomic.Int64
+	txDelayVariationEWMANS    atomic.Int64
+	txDelayVariationSamples   atomic.Uint64
+	rxProbeDelayVariationNS   atomic.Int64
+	rxProbeDelayVariationEWMANS atomic.Int64
+	rxProbeDelayVariationSamples atomic.Uint64
+	rxReplyDelayVariationNS  atomic.Int64
+	rxReplyDelayVariationEWMANS atomic.Int64
+	rxReplyDelayVariationSamples atomic.Uint64
+
+	// Session-global receive-side sequence accounting is copied to each connection
+	// snapshot so clients can see the aggregate stream without per-path false loss.
+	peerProbeLossPPM       atomic.Uint64
+	peerProbeReceived      atomic.Uint64
+	peerProbeLost          atomic.Uint64
+	peerProbeDuplicates    atomic.Uint64
+	peerProbeReordered     atomic.Uint64
+	peerProbeLate          atomic.Uint64
+	peerProbePending       atomic.Uint64
+	replyProbeLossPPM      atomic.Uint64
+	replyProbeReceived     atomic.Uint64
+	replyProbeLost         atomic.Uint64
+	replyProbeDuplicates   atomic.Uint64
+	replyProbeReordered    atomic.Uint64
+	replyProbeLate         atomic.Uint64
+	replyProbePending      atomic.Uint64
 	// fwdRankUS / retRankUS 选路专用：有效去程/回程值（max(decayed-min 地板,
 	// recent-typical − 抖动容差)，见 recomputeAll）按 raw+oneWayRankZeroUS
 	// 编码（恒 >0，故 0=未收敛）。有效值让"同连接内持续劣化"的路径 ~5s 内从
@@ -120,10 +151,6 @@ type Backend struct {
 	// 仅 rttMode 批发布（0=交互区间/未建立）。
 	schedEnvRetWindowUS atomic.Uint64
 	oneWayModePtr       *atomic.Int32 // 指向所属 AsyncPort 的 oneWayMode
-	// clockOffsetTheta 提供所属会话的双向时钟偏移 θ（ns）+ 不确定度 U（µs）+
-	// 是否收敛。由 Client/ServerSession 在初始化 Backend 时注入，使快照可暴露
-	// θ/U 收敛状态。nil=未注入（快照省略这些字段）。
-	clockOffsetTheta func() (thetaNS int64, uncUS uint64, ok bool)
 	rateSampleBytes  uint64
 	rateSampleStart  time.Time
 
@@ -252,10 +279,6 @@ type AsyncPort struct {
 	decisionRing []schedDecisionEntry
 	decisionLast schedDecisionEntry
 
-	// clockOffsetTheta 提供本端会话的双向时钟偏移 θ（ns）+ 不确定度 U（µs）+
-	// 是否收敛。由 Client/ServerSession 注入所属 clockOffsetScheduler 的读取器；
-	// Register*Backend 复制到每个 Backend，使快照可暴露 θ/U 收敛状态。nil=未注入。
-	clockOffsetTheta func() (thetaNS int64, uncUS uint64, ok bool)
 
 	// Adaptive multipath state. Input bytes are accounted independently from
 	// frame count so 64 tiny packets no longer look like 64 full-MTU packets.
@@ -399,12 +422,6 @@ func (p *AsyncPort) SetProbeMinHalfRTTUs(us int) {
 	p.probeMinHalfRTTUS.Store(uint64(us))
 }
 
-// SetClockOffsetTheta 注入双向时钟偏移 θ 的读取器（供快照暴露收敛状态）。
-// 在端口承载 Backend 前调用；后续注册的 Backend 即带上该读取器。
-func (p *AsyncPort) SetClockOffsetTheta(f func() (int64, uint64, bool)) {
-	p.clockOffsetTheta = f
-}
-
 // FecStrategy 返回当前 parity 分发策略（供快照/面板展示）。热路径零分配读取。
 func (p *AsyncPort) FecStrategy() FecStrategy {
 	return fecStrategyForCode(p.fecStrategy.Load())
@@ -458,7 +475,6 @@ func (p *AsyncPort) RegisterBackend(ch chan []VPNFrame, rttCache *uint32) *Backe
 	defer p.backendsMu.Unlock()
 	b := &Backend{ch: ch, rttCache: rttCache}
 	b.oneWayModePtr = &p.oneWayMode
-	b.clockOffsetTheta = p.clockOffsetTheta
 	p.backends = append(p.backends, b)
 	return b
 }
@@ -484,7 +500,6 @@ func (p *AsyncPort) RegisterOwnedBackend(ch chan *VPNFrameBatch, rttCache *uint3
 	defer p.backendsMu.Unlock()
 	b := &Backend{ownedCh: ch, rttCache: rttCache, connIndex: connIndex}
 	b.oneWayModePtr = &p.oneWayMode
-	b.clockOffsetTheta = p.clockOffsetTheta
 	p.backends = append(p.backends, b)
 	return b
 }
@@ -1506,7 +1521,6 @@ type Client struct {
 	fecSaltKey       string // fecDec 绑定的盐（会话重建判据）
 	txPort           *AsyncPort
 	rttProbe         *rttProbeScheduler    // 跨路径 RTT 探针（握手协商后启用）
-	clockOffset      *clockOffsetScheduler // 双向时钟偏移探针（握手协商后启用）
 	rxReorder        *ReorderBuffer
 	rxWorker         *rxSessionWorker
 	fecDec           *fecDecoder
@@ -2020,12 +2034,7 @@ func NewClient(ctx context.Context, cfg *Config) *Client {
 	c.txPort.SetFecNearWindowMs(cfg.FecNearWindowMs)
 	// 单向时延物理锚定下界（µs），抑制 ref 自回包亚毫秒极值造成的锚定伪值。
 	c.txPort.SetProbeMinHalfRTTUs(intValue(cfg.ProbeMinHalfRTTUs))
-	// 双向时钟偏移探针：与 RTT 探针同纪律，独立协商、独立定时。仅作两端时钟偏移
-	// 的观测展示（快照 clock_offset_ns），不参与单向时延分解——绝对分解欠定。
-	c.clockOffset = newClockOffsetScheduler(ctx, c.probeResolveConn, c.probeActiveConns)
-	c.clockOffset.start()
-	// 把 θ 读取器挂到 tx 端口，使 Backend 快照能暴露时钟偏移观测值。
-	c.txPort.SetClockOffsetTheta(func() (int64, uint64, bool) { return c.clockOffset.thetaNS() })
+	// v7 不再启动旧四时间戳时钟偏移估计器；绝对单向时延保持 unavailable。
 	// 跨路径 RTT 探针：解析器按 connIndex 取当前 Backend，连接数随配置固定。
 	// minHalfRefUS 从端口原子读取，使配置热更在下一轮收敛即生效。
 	c.rttProbe = newRttProbeScheduler(ctx, c.probeResolveConn, c.probeActiveConns,
@@ -2074,8 +2083,17 @@ func NewClient(ctx context.Context, cfg *Config) *Client {
 		c.rxReorder = NewOwnedReorderBuffer(tapDelivery.EnqueueOwned)
 	} else {
 		c.rxReorder = NewActorReorderBuffer(func(orderedFrame []byte) {
+			var started time.Time
+			if rxDiagEnabled() {
+				started = time.Now()
+			}
 			if _, werr := c.tap.Write(orderedFrame); werr != nil {
 				reportTapWriteErr(werr)
+			}
+			if !started.IsZero() {
+				if elapsed := time.Since(started); elapsed >= 50*time.Millisecond {
+					log.Warnf("[rx-diag] TAP write blocked=%s bytes=%d", elapsed, len(orderedFrame))
+				}
 			}
 		})
 		c.rxWorker = newRXSessionWorker(c.rxReorder)
@@ -2370,7 +2388,7 @@ type connSnapshot struct {
 // dispatchRxControlFrame 会话级控制平面分流：共享核心见 dispatchControlFrame
 // （rx_control.go，含"为什么前置分流"的架构注释）。
 func (c *Client) dispatchRxControlFrame(frame []byte, connIndex int) bool {
-	return dispatchControlFrame(frame, connIndex, c.rttProbe, c.clockOffset, c)
+	return dispatchControlFrame(frame, connIndex, c.rttProbe, c)
 }
 
 // applyPeerActiveBitmap 实现 peerBitmapSink：按本端 conns 表的槽位编号刷新
@@ -2681,7 +2699,6 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 		BrutalConns:     lv.connsCount,
 		BrutalConnIndex: connIndex,
 		RTTProbe:        true, // 声明支持跨路径 RTT 探针；服务端同意后才启用
-		ClockOffset:     true, // 声明支持双向时钟偏移探针；服务端同意后才启用
 		Encrypt:         lv.encrypt,
 		EncAlgo: func() int {
 			if lv.encrypt {
@@ -2923,12 +2940,6 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	if resp.RTTProbe && c.rttProbe != nil {
 		c.rttProbe.enable()
 	}
-	// 服务端同意双向时钟偏移探针：开启偏移探测（幂等）。未协商成功时 rttProbe
-	// 仍按锚定法 + δ 工作，单向时延行为不变。
-	if resp.ClockOffset && c.clockOffset != nil {
-		c.clockOffset.enable()
-	}
-
 	c.networkSetup.Lock()
 	var lifecycleErr error
 	if !c.usesNetifd() && c.tapName != "mem" && netlinkTunnelSupported() {
@@ -3124,8 +3135,13 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 			sendBuffer, _ = appendPaddedFrame(sendBuffer, VPNFrame{Seq: 0, Data: probe}, nil, padRecordLimit)
 			// 两种探针的 send_ts 都在偏移 20（帧头 10 + 载荷偏移 10），
 			// 故共用同一 patch 路径；写两次无副作用。
-			if len(probe) > 0 && (probe[0] == controlKindRttProbe || probe[0] == controlKindClockProbe) {
-				patchRttProbeSendTS(sendBuffer, time.Now())
+			if len(probe) > 0 {
+				switch probe[0] {
+				case controlKindMeasurementProbe:
+					patchMeasurementSendTS(sendBuffer, monotonicProbeNS(time.Now()))
+				case controlKindMeasurementReply:
+					patchMeasurementReplyTS(sendBuffer, monotonicProbeNS(time.Now()))
+				}
 			}
 			refreshWriteDeadline()
 			nw, err := tlsConn.Write(sendBuffer)

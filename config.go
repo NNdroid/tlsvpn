@@ -81,8 +81,11 @@ type Config struct {
 	PadMode    string `json:"pad_mode,omitempty"` // 混淆填充：bucket | off（默认 bucket）
 	Socks5     string `json:"socks5,omitempty"`   // 全局 SOCKS5 出口（client）
 	Brutal     bool   `json:"brutal,omitempty"`
-	BrutalUp   uint64 `json:"brutal_up,omitempty"`   // Mbps
-	BrutalDown uint64 `json:"brutal_down,omitempty"` // Mbps
+	BrutalUp   uint64 `json:"brutal_up"`   // Mbps; 0 is an explicit unlimited budget
+	BrutalDown uint64 `json:"brutal_down"` // Mbps; 0 is an explicit unlimited budget
+	// Presence bits distinguish an omitted rate (default 100/500) from explicit zero.
+	brutalUpSet   bool `json:"-"`
+	brutalDownSet bool `json:"-"`
 	// 数据面写队列优先级：控制帧（心跳/RTT 探针/FEC 控制）与数据帧谁先写。
 	// 范围 [0,10]，数值越高越先处理；默认控制=7、数据=5（控制优先）。
 	// nil=未配置（回落默认）；显式 0=最低优先级（合法，不再当"未配置"）。
@@ -332,9 +335,13 @@ func loadConfigFile(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config %s: %v", path, err)
 	}
 	var probe struct {
-		Encrypt *bool `json:"encrypt"`
+		Encrypt    *bool   `json:"encrypt"`
+		BrutalUp   *uint64 `json:"brutal_up"`
+		BrutalDown *uint64 `json:"brutal_down"`
 	}
 	if json.Unmarshal(data, &probe) == nil {
+		cfg.brutalUpSet = probe.BrutalUp != nil
+		cfg.brutalDownSet = probe.BrutalDown != nil
 		cfg.EncryptPresent = probe.Encrypt != nil
 		// 未写 encrypt 按开启处理：-print-config 模板一直输出 true，省略字段若仍
 		// 按 bool 零值 false 处理，整条链路会静默跑明文，与模板读起来完全相反。
@@ -361,10 +368,10 @@ func (c *Config) applyDefaults() {
 	if c.PadMode == "" {
 		c.PadMode = padModeBucket // 小帧填充到固定长度桶，额外线路开销远低于随机填充
 	}
-	if c.BrutalUp == 0 {
+	if !c.brutalUpSet && c.BrutalUp == 0 {
 		c.BrutalUp = 100
 	}
-	if c.BrutalDown == 0 {
+	if !c.brutalDownSet && c.BrutalDown == 0 {
 		c.BrutalDown = 500
 	}
 	// nil=未配置：回落默认（控制优先）。显式 0 是合法的最低优先级，与缺失
