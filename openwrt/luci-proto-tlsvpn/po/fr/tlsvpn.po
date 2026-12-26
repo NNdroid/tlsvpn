@@ -206,26 +206,26 @@ msgid "Off"
 msgstr "Désactivé"
 msgid "TCP Brutal"
 msgstr "TCP Brutal"
-msgid "Brutal upload rate (Mbps)"
-msgstr "Débit montant Brutal (Mbit/s)"
-msgid "Brutal download rate (Mbps)"
-msgstr "Débit descendant Brutal (Mbit/s)"
+msgid "Brutal upload rate (Mbps, 0 = unlimited)"
+msgstr "Débit montant Brutal (Mbit/s, 0 = illimité)"
+msgid "Brutal download rate (Mbps, 0 = unlimited)"
+msgstr "Débit descendant Brutal (Mbit/s, 0 = illimité)"
 msgid "SOCKS5 proxy"
 msgstr "Proxy SOCKS5"
 msgid "Route all outbound sockets through this SOCKS5 proxy. Accepted forms: host:port, user:pass@host:port, socks5://... and socks5h://..."
 msgstr "Router tous les sockets sortants via ce proxy SOCKS5. Formes acceptées : hôte:port, utilisateur:motdepasse@hôte:port, socks5://... et socks5h://..."
 msgid "Control frame write priority"
 msgstr "Priorité d'écriture des trames de contrôle"
-msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, RTT probes and FEC control."
-msgstr "0-10, une valeur plus élevée s'écrit en premier sur la même liaison physique. Les trames de contrôle sont les battements de cœur, les sondes RTT et le contrôle FEC."
+msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, paired directional measurement probes and FEC control."
+msgstr "0-10, plus élevé est écrit en premier sur le même lien physique. Les trames de contrôle sont les heartbeats, les sondes directionnelles appariées et le contrôle FEC."
 msgid "Data frame write priority"
 msgstr "Priorité d'écriture des trames de données"
 msgid "0-10, higher is written earlier. Defaults put control (7) above data (5); raise data above control for throughput-first behavior."
 msgstr "0-10, une valeur plus élevée s'écrit en premier. Par défaut, le contrôle (7) prime sur les données (5) ; montez les données au-dessus du contrôle pour privilégier le débit."
 msgid "Probe half-RTT floor (µs)"
 msgstr "Plancher du demi-RTT de sonde (µs)"
-msgid "Physical lower bound for one-way latency decomposition; diagnostics only."
-msgstr "Borne inférieure physique de la décomposition de latence aller ; diagnostic uniquement."
+msgid "Physical lower bound for protocol v7 paired measurement anchoring. Absolute one-way delay remains unavailable without independent clock calibration."
+msgstr "Borne inférieure physique pour l'ancrage des mesures appariées du protocole v7. Le délai unidirectionnel absolu reste indisponible sans calibration d'horloge indépendante."
 msgid "Daily traffic retention (days)"
 msgstr "Rétention du trafic journalier (jours)"
 msgid "How many local-calendar days of per-day traffic to keep. Hot-appliable from the dashboard."
@@ -236,3 +236,78 @@ msgid "Persistent JSON store for daily traffic. Empty defaults to /etc/tlsvpn/tl
 msgstr "Magasin JSON persistant du trafic journalier. Vide : /etc/tlsvpn/tlsvpn-<iface>-traffic.json par défaut, qui survit aux redémarrages mais écrit en flash environ une fois par minute tant que du trafic circule ; un chemin tmpfs tel que /var/etc/vpn-traffic.json garde les statistiques en RAM uniquement."
 msgid "Log level"
 msgstr "Niveau de journalisation"
+
+msgid "ECMP Dialer"
+msgstr "Composeur ECMP"
+
+msgid "Enable ECMP source-port dialing"
+msgstr "Activer la sélection de port source ECMP"
+
+msgid "Select TCP source ports to explore lower-latency ECMP paths without nftables/NAT or wire changes. Automatically bypassed when SOCKS5 is enabled; ineffective behind port-randomizing NAT."
+msgstr "Sélectionne des ports sources TCP pour des chemins ECMP plus rapides sans nftables/NAT ni changement de protocole. Contourné si SOCKS5 est actif ; inefficace derrière un NAT à ports aléatoires."
+
+msgid "ECMP dial mode"
+msgstr "Mode ECMP"
+
+msgid "Hybrid (pool-first + cold-start race)"
+msgstr "Hybride (pool + course au démarrage)"
+
+msgid "Race (concurrent dial on connect)"
+msgstr "Course (connexion concurrente)"
+
+msgid "Pool (background probing)"
+msgstr "Pool (sondage en arrière-plan)"
+
+msgid "Source port min"
+msgstr "Port source min"
+
+msgid "Source port max"
+msgstr "Port source max"
+
+msgid "Race concurrency"
+msgstr "Concurrence de course"
+
+msgid "ECMP pool size"
+msgstr "Taille du pool ECMP"
+
+msgid "ECMP probe timeout (ms)"
+msgstr "Timeout sonde ECMP (ms)"
+
+msgid "ECMP probe interval (ms)"
+msgstr "Intervalle sonde ECMP (ms)"
+
+msgid "ECMP max probe concurrency"
+msgstr "Concurrence max des sondes ECMP"
+
+msgid "ECMP port cooldown (s)"
+msgstr "Refroidissement port ECMP (s)"
+
+msgid "ECMP quality TTL (min)"
+msgstr "TTL qualité ECMP (min)"
+
+msgid "ECMP minimum gain (µs)"
+msgstr "Gain minimal ECMP (µs)"
+
+msgid "Auto-redial degraded connections"
+msgstr "Rappeler automatiquement les connexions dégradées"
+
+msgid "Recycles at most one persistently degraded connection onto a new source port after hold duration and global cooldown."
+msgstr "Recycle au plus une connexion durablement dégradée vers un nouveau port source après maintien et délai global."
+
+msgid "Auto-redial degradation ratio"
+msgstr "Ratio de dégradation (rappel auto)"
+
+msgid "Auto-redial minimum excess delay (ms)"
+msgstr "Surplus minimal (ms, rappel auto)"
+
+msgid "Auto-redial hold duration (s)"
+msgstr "Durée de maintien (s, rappel auto)"
+
+msgid "Auto-redial global cooldown (s)"
+msgstr "Délai global (s, rappel auto)"
+
+msgid "Live telemetry dashboard"
+msgstr "Tableau de télémétrie en direct"
+
+msgid "Protocol v7 directional delay variation, loss counters, and ECMP dialer statistics are shown in the built-in web dashboard."
+msgstr "La variation directionnelle v7, les compteurs de pertes et les statistiques ECMP sont affichés dans le tableau de bord web intégré."

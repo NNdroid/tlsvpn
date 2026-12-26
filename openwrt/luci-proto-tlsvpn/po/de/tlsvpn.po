@@ -206,26 +206,26 @@ msgid "Off"
 msgstr "Aus"
 msgid "TCP Brutal"
 msgstr "TCP Brutal"
-msgid "Brutal upload rate (Mbps)"
-msgstr "Brutal-Uploadrate (Mbit/s)"
-msgid "Brutal download rate (Mbps)"
-msgstr "Brutal-Downloadrate (Mbit/s)"
+msgid "Brutal upload rate (Mbps, 0 = unlimited)"
+msgstr "Brutal-Upload-Rate (Mbit/s, 0 = unbegrenzt)"
+msgid "Brutal download rate (Mbps, 0 = unlimited)"
+msgstr "Brutal-Download-Rate (Mbit/s, 0 = unbegrenzt)"
 msgid "SOCKS5 proxy"
 msgstr "SOCKS5-Proxy"
 msgid "Route all outbound sockets through this SOCKS5 proxy. Accepted forms: host:port, user:pass@host:port, socks5://... and socks5h://..."
 msgstr "Alle ausgehenden Sockets über diesen SOCKS5-Proxy leiten. Akzeptierte Formate: Host:Port, Benutzer:Passwort@Host:Port, socks5://... und socks5h://..."
 msgid "Control frame write priority"
 msgstr "Schreibpriorität für Steuerframes"
-msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, RTT probes and FEC control."
-msgstr "0-10, höhere Werte werden auf derselben physischen Verbindung früher geschrieben. Steuerframes sind Heartbeats, RTT-Proben und FEC-Steuerung."
+msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, paired directional measurement probes and FEC control."
+msgstr "0-10, höher wird auf demselben physischen Link zuerst geschrieben. Steuerframes sind Heartbeats, gepaarte gerichtete Messsonden und FEC-Steuerung."
 msgid "Data frame write priority"
 msgstr "Schreibpriorität für Datenframes"
 msgid "0-10, higher is written earlier. Defaults put control (7) above data (5); raise data above control for throughput-first behavior."
 msgstr "0-10, höhere Werte werden früher geschrieben. Standard setzt Steuerung (7) über Daten (5); für Durchsatz zuerst Daten über die Steuerung heben."
 msgid "Probe half-RTT floor (µs)"
 msgstr "Probe-Halb-RTT-Untergrenze (µs)"
-msgid "Physical lower bound for one-way latency decomposition; diagnostics only."
-msgstr "Physikalische Untergrenze für die Einweg-Latenzzerlegung; nur Diagnostik."
+msgid "Physical lower bound for protocol v7 paired measurement anchoring. Absolute one-way delay remains unavailable without independent clock calibration."
+msgstr "Physikalische Untergrenze für die Verankerung gepaarter Protokoll-v7-Messungen. Ohne unabhängige Uhrkalibrierung bleibt die absolute Einwegverzögerung nicht verfügbar."
 msgid "Daily traffic retention (days)"
 msgstr "Aufbewahrung des Tagesverkehrs (Tage)"
 msgid "How many local-calendar days of per-day traffic to keep. Hot-appliable from the dashboard."
@@ -236,3 +236,78 @@ msgid "Persistent JSON store for daily traffic. Empty defaults to /etc/tlsvpn/tl
 msgstr "Persistenter JSON-Speicher für den Tagesverkehr. Leer fällt auf /etc/tlsvpn/tlsvpn-<iface>-traffic.json zurück, das Neustarts überlebt, aber bei laufendem Verkehr etwa einmal pro Minute in den Flash schreibt; ein tmpfs-Pfad wie /var/etc/vpn-traffic.json hält die Statistik nur im RAM."
 msgid "Log level"
 msgstr "Protokollierungsstufe"
+
+msgid "ECMP Dialer"
+msgstr "ECMP-Dialer"
+
+msgid "Enable ECMP source-port dialing"
+msgstr "ECMP-Quellport-Einwahl aktivieren"
+
+msgid "Select TCP source ports to explore lower-latency ECMP paths without nftables/NAT or wire changes. Automatically bypassed when SOCKS5 is enabled; ineffective behind port-randomizing NAT."
+msgstr "Wählt TCP-Quellports für latenzärmere ECMP-Pfade ohne nftables/NAT oder Protokolländerung. Bei SOCKS5 automatisch umgangen; wirkungslos hinter port-randomisierendem NAT."
+
+msgid "ECMP dial mode"
+msgstr "ECMP-Einwahlmodus"
+
+msgid "Hybrid (pool-first + cold-start race)"
+msgstr "Hybrid (Pool zuerst + Kaltstart-Race)"
+
+msgid "Race (concurrent dial on connect)"
+msgstr "Race (paralleler Aufbau)"
+
+msgid "Pool (background probing)"
+msgstr "Pool (Hintergrund-Probing)"
+
+msgid "Source port min"
+msgstr "Quellport min"
+
+msgid "Source port max"
+msgstr "Quellport max"
+
+msgid "Race concurrency"
+msgstr "Race-Parallelität"
+
+msgid "ECMP pool size"
+msgstr "ECMP-Pool-Größe"
+
+msgid "ECMP probe timeout (ms)"
+msgstr "ECMP-Probe-Timeout (ms)"
+
+msgid "ECMP probe interval (ms)"
+msgstr "ECMP-Probe-Intervall (ms)"
+
+msgid "ECMP max probe concurrency"
+msgstr "ECMP max. Probe-Parallelität"
+
+msgid "ECMP port cooldown (s)"
+msgstr "ECMP-Port-Abkühlung (s)"
+
+msgid "ECMP quality TTL (min)"
+msgstr "ECMP-Qualitäts-TTL (min)"
+
+msgid "ECMP minimum gain (µs)"
+msgstr "ECMP-Mindestgewinn (µs)"
+
+msgid "Auto-redial degraded connections"
+msgstr "Degradierte Verbindungen automatisch neu aufbauen"
+
+msgid "Recycles at most one persistently degraded connection onto a new source port after hold duration and global cooldown."
+msgstr "Baut nach Haltedauer und globaler Abkühlzeit höchstens eine dauerhaft degradierte Verbindung auf einem neuen Quellport neu auf."
+
+msgid "Auto-redial degradation ratio"
+msgstr "Auto-Redial-Degradierungsfaktor"
+
+msgid "Auto-redial minimum excess delay (ms)"
+msgstr "Auto-Redial min. Zusatzlatenz (ms)"
+
+msgid "Auto-redial hold duration (s)"
+msgstr "Auto-Redial-Haltedauer (s)"
+
+msgid "Auto-redial global cooldown (s)"
+msgstr "Auto-Redial globale Abkühlzeit (s)"
+
+msgid "Live telemetry dashboard"
+msgstr "Live-Telemetrie-Dashboard"
+
+msgid "Protocol v7 directional delay variation, loss counters, and ECMP dialer statistics are shown in the built-in web dashboard."
+msgstr "Gerichtete Protokoll-v7-Verzögerungsvariation, Verlustzähler und ECMP-Dialer-Statistiken werden im integrierten Web-Dashboard angezeigt."
