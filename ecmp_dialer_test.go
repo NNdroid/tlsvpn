@@ -212,3 +212,44 @@ func TestECMPAutoRedialHysteresisAndCooldown(t *testing.T) {
 		t.Fatal("must honor auto_redial_cooldown_sec")
 	}
 }
+
+func TestECMPPrunesExpiredAndDeadPortEntries(t *testing.T) {
+	t0 := time.Now()
+	d := newECMPDialer(ECMPConfig{
+		Enabled:       true,
+		Mode:          ecmpModeHybrid,
+		PoolSize:      4,
+		QualityTTLMin: 10,
+		CooldownSec:   120,
+	}, false)
+	d.mu.Lock()
+	st := d.stateLocked("1.2.3.4:4000")
+	// 1) Dead unqualified port (past cooldown, not in use) -> must be pruned.
+	st.ports[40001] = &ecmpPortEntry{port: 40001, cooldownUntil: t0.Add(-time.Second)}
+	// 2) Expired qualified port (past hardTTL and cooldown, not in use) -> must be pruned.
+	st.ports[40002] = &ecmpPortEntry{port: 40002, qualified: true, qualifiedAt: t0.Add(-11 * time.Minute), cooldownUntil: t0.Add(-time.Second)}
+	// 3) Still in-use port -> must be kept.
+	st.ports[40003] = &ecmpPortEntry{port: 40003, inUse: true}
+	// 4) Still cooling port -> must be kept.
+	st.ports[40004] = &ecmpPortEntry{port: 40004, cooldownUntil: t0.Add(30 * time.Second)}
+	// 5) Still qualified port -> must be kept.
+	st.ports[40005] = &ecmpPortEntry{port: 40005, qualified: true, qualifiedAt: t0.Add(-2 * time.Minute)}
+	d.mu.Unlock()
+
+	d.targetNeedsProbe("1.2.3.4:4000", t0)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st = d.stateLocked("1.2.3.4:4000")
+	if _, ok := st.ports[40001]; ok {
+		t.Error("dead unqualified port 40001 was not pruned")
+	}
+	if _, ok := st.ports[40002]; ok {
+		t.Error("expired qualified port 40002 was not pruned")
+	}
+	for _, keep := range []uint16{40003, 40004, 40005} {
+		if _, ok := st.ports[keep]; !ok {
+			t.Errorf("active/cooling/qualified port %d must be kept", keep)
+		}
+	}
+}
