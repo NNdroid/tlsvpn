@@ -54,6 +54,18 @@ func TestOpenWrtProtoScriptCoversAllClientConfigFields(t *testing.T) {
 		{"mcp_jwks_url", "string"}, {"mcp_issuer", "string"}, {"mcp_audience", "string"},
 		{"mcp_resource", "string"}, {"mcp_authorization_servers", "string"},
 		{"mcp_required_scopes", "string"},
+		{"ecmp_enabled", "boolean"},
+		{"ecmp_mode", "string"},
+		{"ecmp_port_min", "int"}, {"ecmp_port_max", "int"},
+		{"ecmp_race_count", "int"}, {"ecmp_pool_size", "int"},
+		{"ecmp_probe_timeout_ms", "int"}, {"ecmp_probe_interval_ms", "int"},
+		{"ecmp_max_concurrency", "int"}, {"ecmp_cooldown_sec", "int"},
+		{"ecmp_quality_ttl_min", "int"}, {"ecmp_min_gain_us", "int"},
+		{"ecmp_auto_redial", "boolean"},
+		{"ecmp_auto_redial_ratio", "string"},
+		{"ecmp_auto_redial_min_excess_ms", "int"},
+		{"ecmp_auto_redial_hold_sec", "int"},
+		{"ecmp_auto_redial_cooldown_sec", "int"},
 	}
 	for _, f := range registered {
 		want := "proto_config_add_" + f.typ + " \"" + f.name + "\""
@@ -115,6 +127,23 @@ func TestOpenWrtProtoScriptCoversAllClientConfigFields(t *testing.T) {
 		"mcp_resource":            `json_add_string resource "$mcp_resource"`,
 		"mcp_authorization_servers": `json_add_array authorization_servers`,
 		"mcp_required_scopes":       `json_add_array required_scopes`,
+		"ecmp_enabled":              `json_add_boolean enabled 1`,
+		"ecmp_mode":                 `json_add_string mode "$ecmp_mode"`,
+		"ecmp_port_min":             `json_add_int port_min "$ecmp_port_min"`,
+		"ecmp_port_max":             `json_add_int port_max "$ecmp_port_max"`,
+		"ecmp_race_count":           `json_add_int race_count "$ecmp_race_count"`,
+		"ecmp_pool_size":            `json_add_int pool_size "$ecmp_pool_size"`,
+		"ecmp_probe_timeout_ms":     `json_add_int probe_timeout_ms "$ecmp_probe_timeout_ms"`,
+		"ecmp_probe_interval_ms":    `json_add_int probe_interval_ms "$ecmp_probe_interval_ms"`,
+		"ecmp_max_concurrency":      `json_add_int max_concurrency "$ecmp_max_concurrency"`,
+		"ecmp_cooldown_sec":         `json_add_int cooldown_sec "$ecmp_cooldown_sec"`,
+		"ecmp_quality_ttl_min":      `json_add_int quality_ttl_min "$ecmp_quality_ttl_min"`,
+		"ecmp_min_gain_us":          `json_add_int min_gain_us "$ecmp_min_gain_us"`,
+		"ecmp_auto_redial":          `json_add_boolean auto_redial 1`,
+		"ecmp_auto_redial_ratio":    `json_add_double auto_redial_ratio "$ecmp_auto_redial_ratio"`,
+		"ecmp_auto_redial_min_excess_ms": `json_add_int auto_redial_min_excess_ms "$ecmp_auto_redial_min_excess_ms"`,
+		"ecmp_auto_redial_hold_sec":      `json_add_int auto_redial_hold_sec "$ecmp_auto_redial_hold_sec"`,
+		"ecmp_auto_redial_cooldown_sec":  `json_add_int auto_redial_cooldown_sec "$ecmp_auto_redial_cooldown_sec"`,
 	}
 	for _, f := range registered {
 		snippet, ok := emitted[f.name]
@@ -166,6 +195,15 @@ func TestOpenWrtProtoScriptStructureAndValidation(t *testing.T) {
 		"INVALID_WEB_AUTH", "WEB_TLS_PAIR_REQUIRED", "WEB_TLS_REQUIRED_FOR_BIND_ALL",
 		"INVALID_MCP_AUTH_MODE", "MCP_USERNAME_REQUIRED", "MCP_CREDENTIAL_REQUIRED",
 		"MCP_OAUTH_FIELDS_REQUIRED", "INVALID_MCP_PATH",
+		"json_add_object ecmp",
+		"INVALID_ECMP_MODE", "INVALID_ECMP_PORT_MIN", "INVALID_ECMP_PORT_MAX",
+		"INVALID_ECMP_PORT_RANGE", "INVALID_ECMP_PORT_SPAN",
+		"INVALID_ECMP_RACE_COUNT", "INVALID_ECMP_POOL_SIZE",
+		"INVALID_ECMP_PROBE_TIMEOUT", "INVALID_ECMP_PROBE_INTERVAL",
+		"INVALID_ECMP_MAX_CONCURRENCY", "INVALID_ECMP_COOLDOWN",
+		"INVALID_ECMP_QUALITY_TTL", "INVALID_ECMP_MIN_GAIN",
+		"INVALID_ECMP_REDIAL_RATIO", "INVALID_ECMP_REDIAL_EXCESS",
+		"INVALID_ECMP_REDIAL_HOLD", "INVALID_ECMP_REDIAL_COOLDOWN",
 	}
 	for _, want := range required {
 		if !strings.Contains(script, want) {
@@ -225,7 +263,7 @@ func TestOpenWrtLuciAndProtoOptionsStayInSync(t *testing.T) {
 		}
 	}
 	for name := range jsNames {
-		if !shellNames[name] && name != "web_enable" {
+		if !shellNames[name] && name != "web_enable" && name != "web_dashboard_link" {
 			t.Errorf("LuCI option %q is not registered by the proto handler", name)
 		}
 	}

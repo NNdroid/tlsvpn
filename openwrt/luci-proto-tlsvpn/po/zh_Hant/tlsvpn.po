@@ -206,26 +206,26 @@ msgid "Off"
 msgstr "關閉"
 msgid "TCP Brutal"
 msgstr "TCP Brutal"
-msgid "Brutal upload rate (Mbps)"
-msgstr "Brutal 上傳速率 (Mbps)"
-msgid "Brutal download rate (Mbps)"
-msgstr "Brutal 下載速率 (Mbps)"
+msgid "Brutal upload rate (Mbps, 0 = unlimited)"
+msgstr "Brutal 上行速率 (Mbps，0=無限制)"
+msgid "Brutal download rate (Mbps, 0 = unlimited)"
+msgstr "Brutal 下行速率 (Mbps，0=無限制)"
 msgid "SOCKS5 proxy"
 msgstr "SOCKS5 代理"
 msgid "Route all outbound sockets through this SOCKS5 proxy. Accepted forms: host:port, user:pass@host:port, socks5://... and socks5h://..."
 msgstr "所有對外 socket 都經由該 SOCKS5 代理發出。支援的格式：host:port、user:pass@host:port、socks5://... 與 socks5h://..."
 msgid "Control frame write priority"
 msgstr "控制幀寫入優先級"
-msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, RTT probes and FEC control."
-msgstr "0-10，數值越大在同一條實體連線上越先寫出。控制幀指心跳、RTT 探測與 FEC 控制。"
+msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, paired directional measurement probes and FEC control."
+msgstr "0-10，同一實體鏈路上數值越大越先寫出。控制訊框包含心跳、配對方向性量測探針與 FEC 控制。"
 msgid "Data frame write priority"
 msgstr "資料幀寫入優先級"
 msgid "0-10, higher is written earlier. Defaults put control (7) above data (5); raise data above control for throughput-first behavior."
 msgstr "0-10，數值越大越先寫出。預設控制 (7) 高於資料 (5)；想讓吞吐優先可把資料調到控制之上。"
 msgid "Probe half-RTT floor (µs)"
 msgstr "探測半程 RTT 下界（微秒）"
-msgid "Physical lower bound for one-way latency decomposition; diagnostics only."
-msgstr "單向延遲分解的物理下界；僅用於診斷觀測。"
+msgid "Physical lower bound for protocol v7 paired measurement anchoring. Absolute one-way delay remains unavailable without independent clock calibration."
+msgstr "協定 v7 配對量測的物理下界錨點。在沒有獨立時鐘校準時，絕對單向延遲維持不可用。"
 msgid "Daily traffic retention (days)"
 msgstr "按日流量保留天數"
 msgid "How many local-calendar days of per-day traffic to keep. Hot-appliable from the dashboard."
@@ -236,3 +236,78 @@ msgid "Persistent JSON store for daily traffic. Empty defaults to /etc/tlsvpn/tl
 msgstr "每日流量的持久化 JSON 檔案。留空時預設為 /etc/tlsvpn/tlsvpn-<iface>-traffic.json，可活過重啟，但流量持續時大約每分鐘寫入一次快閃記憶體；設定 tmpfs 路徑（如 /var/etc/vpn-traffic.json）可讓統計僅保存在記憶體中。"
 msgid "Log level"
 msgstr "日誌層級"
+
+msgid "ECMP Dialer"
+msgstr "ECMP 撥號器"
+
+msgid "Enable ECMP source-port dialing"
+msgstr "啟用 ECMP 來源連接埠撥號"
+
+msgid "Select TCP source ports to explore lower-latency ECMP paths without nftables/NAT or wire changes. Automatically bypassed when SOCKS5 is enabled; ineffective behind port-randomizing NAT."
+msgstr "透過選擇 TCP 來源連接埠探索更低延遲的 ECMP 路徑，無需 nftables/NAT 或協定改動。SOCKS5 開啟時自動旁路；在隨機改寫來源連接埠的 NAT 後無效。"
+
+msgid "ECMP dial mode"
+msgstr "ECMP 撥號模式"
+
+msgid "Hybrid (pool-first + cold-start race)"
+msgstr "混合（池優先 + 冷啟動競速）"
+
+msgid "Race (concurrent dial on connect)"
+msgstr "競速（連線時並發試撥）"
+
+msgid "Pool (background probing)"
+msgstr "連接埠池（背景探測維護）"
+
+msgid "Source port min"
+msgstr "來源連接埠下限"
+
+msgid "Source port max"
+msgstr "來源連接埠上限"
+
+msgid "Race concurrency"
+msgstr "競速並發數"
+
+msgid "ECMP pool size"
+msgstr "ECMP 池容量"
+
+msgid "ECMP probe timeout (ms)"
+msgstr "ECMP 探測逾時 (ms)"
+
+msgid "ECMP probe interval (ms)"
+msgstr "ECMP 探測間隔 (ms)"
+
+msgid "ECMP max probe concurrency"
+msgstr "ECMP 背景探測並發上限"
+
+msgid "ECMP port cooldown (s)"
+msgstr "ECMP 連接埠冷卻時間 (s)"
+
+msgid "ECMP quality TTL (min)"
+msgstr "ECMP 品質有效期 (min)"
+
+msgid "ECMP minimum gain (µs)"
+msgstr "ECMP 最小優勢閾值 (µs)"
+
+msgid "Auto-redial degraded connections"
+msgstr "劣化連線自動重撥換連接埠"
+
+msgid "Recycles at most one persistently degraded connection onto a new source port after hold duration and global cooldown."
+msgstr "在超過保持時長與全域冷卻後，最多平滑重撥一條持續劣化的連線到新來源連接埠。"
+
+msgid "Auto-redial degradation ratio"
+msgstr "自動重撥劣化倍率"
+
+msgid "Auto-redial minimum excess delay (ms)"
+msgstr "自動重撥最小額外延遲 (ms)"
+
+msgid "Auto-redial hold duration (s)"
+msgstr "自動重撥持續保持時長 (s)"
+
+msgid "Auto-redial global cooldown (s)"
+msgstr "自動重撥全域冷卻 (s)"
+
+msgid "Live telemetry dashboard"
+msgstr "即時遙測面板"
+
+msgid "Protocol v7 directional delay variation, loss counters, and ECMP dialer statistics are shown in the built-in web dashboard."
+msgstr "協定 v7 方向性延遲抖動、丟包計數及 ECMP 撥號統計請在內建 Web 面板查看。"

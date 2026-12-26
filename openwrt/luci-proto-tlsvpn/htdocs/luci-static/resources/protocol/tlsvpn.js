@@ -43,6 +43,7 @@ return network.registerProtocol('tlsvpn', {
 
 		s.tab('general', _('General Settings'));
 		s.tab('scheduling', _('Multipath Scheduling'));
+		s.tab('ecmp', _('ECMP Dialer'));
 		s.tab('dashboard', _('Web Dashboard'));
 		s.tab('mcp', _('MCP Server'));
 		s.tab('advanced', _('Advanced Settings'));
@@ -131,6 +132,111 @@ return network.registerProtocol('tlsvpn', {
 		o.default = '10';
 		o.depends('fec_strategy', 'near');
 
+		/* ---- ecmp: client-side source-port dialing (ECMPilot-style) ---- */
+
+		o = s.taboption('ecmp', form.Flag, 'ecmp_enabled',
+			_('Enable ECMP source-port dialing'),
+			_('Select TCP source ports to explore lower-latency ECMP paths without nftables/NAT or wire changes. Automatically bypassed when SOCKS5 is enabled; ineffective behind port-randomizing NAT.'));
+		o.default = o.disabled;
+
+		o = s.taboption('ecmp', form.ListValue, 'ecmp_mode',
+			_('ECMP dial mode'));
+		o.value('hybrid', _('Hybrid (pool-first + cold-start race)'));
+		o.value('race', _('Race (concurrent dial on connect)'));
+		o.value('pool', _('Pool (background probing)'));
+		o.default = 'hybrid';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_port_min',
+			_('Source port min'));
+		o.datatype = 'and(uinteger,min(1024),max(65535))';
+		o.default = '32768';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_port_max',
+			_('Source port max'));
+		o.datatype = 'and(uinteger,min(1024),max(65535))';
+		o.default = '60999';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_race_count',
+			_('Race concurrency'));
+		o.datatype = 'and(uinteger,min(1),max(16))';
+		o.default = '4';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_pool_size',
+			_('ECMP pool size'));
+		o.datatype = 'and(uinteger,min(1),max(256))';
+		o.default = '16';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_probe_timeout_ms',
+			_('ECMP probe timeout (ms)'));
+		o.datatype = 'and(uinteger,min(50),max(10000))';
+		o.default = '500';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_probe_interval_ms',
+			_('ECMP probe interval (ms)'));
+		o.datatype = 'and(uinteger,min(50),max(60000))';
+		o.default = '250';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_max_concurrency',
+			_('ECMP max probe concurrency'));
+		o.datatype = 'and(uinteger,min(1),max(8))';
+		o.default = '2';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_cooldown_sec',
+			_('ECMP port cooldown (s)'));
+		o.datatype = 'and(uinteger,min(1),max(3600))';
+		o.default = '125';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_quality_ttl_min',
+			_('ECMP quality TTL (min)'));
+		o.datatype = 'and(uinteger,min(1),max(1440))';
+		o.default = '60';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_min_gain_us',
+			_('ECMP minimum gain (µs)'));
+		o.datatype = 'and(uinteger,min(0),max(5000000))';
+		o.default = '0';
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Flag, 'ecmp_auto_redial',
+			_('Auto-redial degraded connections'),
+			_('Recycles at most one persistently degraded connection onto a new source port after hold duration and global cooldown.'));
+		o.default = o.disabled;
+		o.depends('ecmp_enabled', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_auto_redial_ratio',
+			_('Auto-redial degradation ratio'));
+		o.datatype = 'range(1.05,20)';
+		o.default = '1.5';
+		o.depends('ecmp_auto_redial', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_auto_redial_min_excess_ms',
+			_('Auto-redial minimum excess delay (ms)'));
+		o.datatype = 'and(uinteger,min(1),max(5000))';
+		o.default = '5';
+		o.depends('ecmp_auto_redial', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_auto_redial_hold_sec',
+			_('Auto-redial hold duration (s)'));
+		o.datatype = 'and(uinteger,min(5),max(3600))';
+		o.default = '30';
+		o.depends('ecmp_auto_redial', '1');
+
+		o = s.taboption('ecmp', form.Value, 'ecmp_auto_redial_cooldown_sec',
+			_('Auto-redial global cooldown (s)'));
+		o.datatype = 'and(uinteger,min(10),max(86400))';
+		o.default = '180';
+		o.depends('ecmp_auto_redial', '1');
+
 		/* ---- dashboard: web panel, /metrics and MCP listener ---- */
 
 		o = s.taboption('dashboard', form.Flag, 'web_enable',
@@ -178,6 +284,19 @@ return network.registerProtocol('tlsvpn', {
 			_('Declare that a reverse proxy terminates HTTPS in front of the plain-HTTP dashboard; session cookies are then always marked Secure.'));
 		o.default = o.disabled;
 		o.depends('web_enable', '1');
+
+		o = s.taboption('dashboard', form.DummyValue, 'web_dashboard_link',
+			_('Live telemetry dashboard'),
+			_('Protocol v7 directional delay variation, loss counters, and ECMP dialer statistics are shown in the built-in web dashboard.'));
+		o.depends('web_enable', '1');
+		o.cfgvalue = function(section_id) {
+			var addr = uci.get('network', section_id, 'web_addr') || '';
+			if (!addr)
+				return '-';
+			var scheme = (uci.get('network', section_id, 'web_cert') && uci.get('network', section_id, 'web_key')) ? 'https' : 'http';
+			var target = addr.charAt(0) === ':' ? (window.location.hostname + addr) : addr;
+			return E('a', { href: scheme + '://' + target, target: '_blank', rel: 'noopener' }, scheme + '://' + target);
+		};
 
 		/* ---- mcp: independent auth policy on the shared dashboard port ---- */
 
@@ -308,13 +427,13 @@ return network.registerProtocol('tlsvpn', {
 		o.default = o.disabled;
 
 		o = s.taboption('advanced', form.Value, 'brutal_up',
-			_('Brutal upload rate (Mbps)'));
+			_('Brutal upload rate (Mbps, 0 = unlimited)'));
 		o.datatype = 'and(uinteger,min(0),max(1000000))';
 		o.default = '100';
 		o.depends('brutal', '1');
 
 		o = s.taboption('advanced', form.Value, 'brutal_down',
-			_('Brutal download rate (Mbps)'));
+			_('Brutal download rate (Mbps, 0 = unlimited)'));
 		o.datatype = 'and(uinteger,min(0),max(1000000))';
 		o.default = '500';
 		o.depends('brutal', '1');
@@ -326,7 +445,7 @@ return network.registerProtocol('tlsvpn', {
 
 		o = s.taboption('advanced', form.Value, 'priority_control',
 			_('Control frame write priority'),
-			_('0-10, higher is written earlier on the same physical link. Control frames are heartbeats, RTT probes and FEC control.'));
+			_('0-10, higher is written earlier on the same physical link. Control frames are heartbeats, paired directional measurement probes and FEC control.'));
 		o.datatype = 'and(uinteger,min(0),max(10))';
 		o.default = '7';
 
@@ -338,7 +457,7 @@ return network.registerProtocol('tlsvpn', {
 
 		o = s.taboption('advanced', form.Value, 'probe_min_half_rtt_us',
 			_('Probe half-RTT floor (µs)'),
-			_('Physical lower bound for one-way latency decomposition; diagnostics only.'));
+			_('Physical lower bound for protocol v7 paired measurement anchoring. Absolute one-way delay remains unavailable without independent clock calibration.'));
 		o.datatype = 'and(uinteger,min(0),max(3600000))';
 		o.default = '1000';
 

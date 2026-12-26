@@ -206,26 +206,26 @@ msgid "Off"
 msgstr "关闭"
 msgid "TCP Brutal"
 msgstr "TCP Brutal"
-msgid "Brutal upload rate (Mbps)"
-msgstr "Brutal 上行速率 (Mbps)"
-msgid "Brutal download rate (Mbps)"
-msgstr "Brutal 下行速率 (Mbps)"
+msgid "Brutal upload rate (Mbps, 0 = unlimited)"
+msgstr "Brutal 上行速率 (Mbps，0=无限制)"
+msgid "Brutal download rate (Mbps, 0 = unlimited)"
+msgstr "Brutal 下行速率 (Mbps，0=无限制)"
 msgid "SOCKS5 proxy"
 msgstr "SOCKS5 代理"
 msgid "Route all outbound sockets through this SOCKS5 proxy. Accepted forms: host:port, user:pass@host:port, socks5://... and socks5h://..."
 msgstr "所有对外 socket 都经由该 SOCKS5 代理发出。支持的格式：host:port、user:pass@host:port、socks5://... 与 socks5h://..."
 msgid "Control frame write priority"
 msgstr "控制帧写优先级"
-msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, RTT probes and FEC control."
-msgstr "0-10，数值越大在同一条物理连接上越先写出。控制帧指心跳、RTT 探针与 FEC 控制。"
+msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, paired directional measurement probes and FEC control."
+msgstr "0-10，同一物理链路上数值越大越先写出。控制帧包含心跳、配对方向性测量探针与 FEC 控制。"
 msgid "Data frame write priority"
 msgstr "数据帧写优先级"
 msgid "0-10, higher is written earlier. Defaults put control (7) above data (5); raise data above control for throughput-first behavior."
 msgstr "0-10，数值越大越先写出。默认控制 (7) 高于数据 (5)；想让吞吐优先可把数据调到控制之上。"
 msgid "Probe half-RTT floor (µs)"
 msgstr "探针半程 RTT 下界（微秒）"
-msgid "Physical lower bound for one-way latency decomposition; diagnostics only."
-msgstr "单向时延分解的物理下界；仅用于诊断观测。"
+msgid "Physical lower bound for protocol v7 paired measurement anchoring. Absolute one-way delay remains unavailable without independent clock calibration."
+msgstr "协议 v7 配对测量的物理下界锚点。在没有独立时钟校准时，绝对单向时延保持不可用。"
 msgid "Daily traffic retention (days)"
 msgstr "按日流量保留天数"
 msgid "How many local-calendar days of per-day traffic to keep. Hot-appliable from the dashboard."
@@ -236,3 +236,78 @@ msgid "Persistent JSON store for daily traffic. Empty defaults to /etc/tlsvpn/tl
 msgstr "每日流量的持久化 JSON 文件。留空时默认为 /etc/tlsvpn/tlsvpn-<iface>-traffic.json，可活过重启，但流量持续时大约每分钟写一次闪存；设置 tmpfs 路径（如 /var/etc/vpn-traffic.json）可让统计仅保存在内存中。"
 msgid "Log level"
 msgstr "日志级别"
+
+msgid "ECMP Dialer"
+msgstr "ECMP 拨号器"
+
+msgid "Enable ECMP source-port dialing"
+msgstr "启用 ECMP 源端口拨号"
+
+msgid "Select TCP source ports to explore lower-latency ECMP paths without nftables/NAT or wire changes. Automatically bypassed when SOCKS5 is enabled; ineffective behind port-randomizing NAT."
+msgstr "通过选择 TCP 源端口探索更低延迟的 ECMP 路径，无需 nftables/NAT 或协议改动。SOCKS5 开启时自动旁路；在随机改写源端口的 NAT 后无效。"
+
+msgid "ECMP dial mode"
+msgstr "ECMP 拨号模式"
+
+msgid "Hybrid (pool-first + cold-start race)"
+msgstr "混合（池优先 + 冷启动竞速）"
+
+msgid "Race (concurrent dial on connect)"
+msgstr "竞速（建连时并发试拨）"
+
+msgid "Pool (background probing)"
+msgstr "端口池（后台探测维护）"
+
+msgid "Source port min"
+msgstr "源端口下限"
+
+msgid "Source port max"
+msgstr "源端口上限"
+
+msgid "Race concurrency"
+msgstr "竞速并发数"
+
+msgid "ECMP pool size"
+msgstr "ECMP 池容量"
+
+msgid "ECMP probe timeout (ms)"
+msgstr "ECMP 探测超时 (ms)"
+
+msgid "ECMP probe interval (ms)"
+msgstr "ECMP 探测间隔 (ms)"
+
+msgid "ECMP max probe concurrency"
+msgstr "ECMP 后台探测并发上限"
+
+msgid "ECMP port cooldown (s)"
+msgstr "ECMP 端口冷却时间 (s)"
+
+msgid "ECMP quality TTL (min)"
+msgstr "ECMP 质量有效期 (min)"
+
+msgid "ECMP minimum gain (µs)"
+msgstr "ECMP 最小优势阈值 (µs)"
+
+msgid "Auto-redial degraded connections"
+msgstr "劣化连接自动重拨换端口"
+
+msgid "Recycles at most one persistently degraded connection onto a new source port after hold duration and global cooldown."
+msgstr "在超过保持时长与全局冷却后，最多平滑重拨一条持续劣化的连接到新源端口。"
+
+msgid "Auto-redial degradation ratio"
+msgstr "自动重拨劣化倍率"
+
+msgid "Auto-redial minimum excess delay (ms)"
+msgstr "自动重拨最小额外延迟 (ms)"
+
+msgid "Auto-redial hold duration (s)"
+msgstr "自动重拨持续保持时长 (s)"
+
+msgid "Auto-redial global cooldown (s)"
+msgstr "自动重拨全局冷却 (s)"
+
+msgid "Live telemetry dashboard"
+msgstr "实时遥测面板"
+
+msgid "Protocol v7 directional delay variation, loss counters, and ECMP dialer statistics are shown in the built-in web dashboard."
+msgstr "协议 v7 方向性时延抖动、丢包计数及 ECMP 拨号统计请在内置 Web 面板查看。"

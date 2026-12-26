@@ -206,26 +206,26 @@ msgid "Off"
 msgstr "オフ"
 msgid "TCP Brutal"
 msgstr "TCP Brutal"
-msgid "Brutal upload rate (Mbps)"
-msgstr "Brutal アップロード速度 (Mbps)"
-msgid "Brutal download rate (Mbps)"
-msgstr "Brutal ダウンロード速度 (Mbps)"
+msgid "Brutal upload rate (Mbps, 0 = unlimited)"
+msgstr "Brutal 上りレート (Mbps、0=無制限)"
+msgid "Brutal download rate (Mbps, 0 = unlimited)"
+msgstr "Brutal 下りレート (Mbps、0=無制限)"
 msgid "SOCKS5 proxy"
 msgstr "SOCKS5 プロキシ"
 msgid "Route all outbound sockets through this SOCKS5 proxy. Accepted forms: host:port, user:pass@host:port, socks5://... and socks5h://..."
 msgstr "すべての外向きソケットをこの SOCKS5 プロキシ経由にします。書式: host:port、user:pass@host:port、socks5://...、socks5h://..."
 msgid "Control frame write priority"
 msgstr "制御フレーム書き込み優先度"
-msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, RTT probes and FEC control."
-msgstr "0-10。大きいほど同一物理リンクで先に書き出されます。制御フレームとはハートビート、RTT プローブ、FEC 制御のことです。"
+msgid "0-10, higher is written earlier on the same physical link. Control frames are heartbeats, paired directional measurement probes and FEC control."
+msgstr "0-10。同一物理リンク上で大きい値ほど先に送信されます。制御フレームにはハートビート、ペア方向性測定プローブ、FEC 制御が含まれます。"
 msgid "Data frame write priority"
 msgstr "データフレーム書き込み優先度"
 msgid "0-10, higher is written earlier. Defaults put control (7) above data (5); raise data above control for throughput-first behavior."
 msgstr "0-10。大きいほど先に書き出されます。既定では制御 (7) がデータ (5) より上です。スループット優先にしたい場合はデータを制御の上へ上げてください。"
 msgid "Probe half-RTT floor (µs)"
 msgstr "プローブ片道 RTT 下限（µs）"
-msgid "Physical lower bound for one-way latency decomposition; diagnostics only."
-msgstr "片道レイテンシ分解の物理下限。診断専用です。"
+msgid "Physical lower bound for protocol v7 paired measurement anchoring. Absolute one-way delay remains unavailable without independent clock calibration."
+msgstr "プロトコル v7 ペア測定アンカーの物理下限。独立した時刻校正なしでは絶対片道遅延は利用できません。"
 msgid "Daily traffic retention (days)"
 msgstr "日次トラフィック保持日数"
 msgid "How many local-calendar days of per-day traffic to keep. Hot-appliable from the dashboard."
@@ -236,3 +236,78 @@ msgid "Persistent JSON store for daily traffic. Empty defaults to /etc/tlsvpn/tl
 msgstr "日次トラフィックの永続 JSON 保存先。空欄では /etc/tlsvpn/tlsvpn-<iface>-traffic.json が既定となり、再起動を跨げますが、トラフィック中は約 1 分に 1 回フラッシュへ書き込みます。/var/etc/vpn-traffic.json のような tmpfs パスを指定すると統計は RAM のみに保存されます。"
 msgid "Log level"
 msgstr "ログレベル"
+
+msgid "ECMP Dialer"
+msgstr "ECMP ダイヤラ"
+
+msgid "Enable ECMP source-port dialing"
+msgstr "ECMP 送信元ポートダイヤルを有効化"
+
+msgid "Select TCP source ports to explore lower-latency ECMP paths without nftables/NAT or wire changes. Automatically bypassed when SOCKS5 is enabled; ineffective behind port-randomizing NAT."
+msgstr "nftables/NAT やプロトコル変更なしで低遅延 ECMP 経路を探索する TCP 送信元ポートを選択します。SOCKS5 有効時は自動バイパス、ポートをランダム化する NAT 配下では無効です。"
+
+msgid "ECMP dial mode"
+msgstr "ECMP ダイヤルモード"
+
+msgid "Hybrid (pool-first + cold-start race)"
+msgstr "ハイブリッド（プール優先 + コールドスタート競合）"
+
+msgid "Race (concurrent dial on connect)"
+msgstr "競合（接続時に並列試行）"
+
+msgid "Pool (background probing)"
+msgstr "プール（バックグラウンドプローブ）"
+
+msgid "Source port min"
+msgstr "送信元ポート下限"
+
+msgid "Source port max"
+msgstr "送信元ポート上限"
+
+msgid "Race concurrency"
+msgstr "競合並列数"
+
+msgid "ECMP pool size"
+msgstr "ECMP プールサイズ"
+
+msgid "ECMP probe timeout (ms)"
+msgstr "ECMP プローブタイムアウト (ms)"
+
+msgid "ECMP probe interval (ms)"
+msgstr "ECMP プローブ間隔 (ms)"
+
+msgid "ECMP max probe concurrency"
+msgstr "ECMP 最大プローブ並列数"
+
+msgid "ECMP port cooldown (s)"
+msgstr "ECMP ポート冷却時間 (s)"
+
+msgid "ECMP quality TTL (min)"
+msgstr "ECMP 品質有効期限 (min)"
+
+msgid "ECMP minimum gain (µs)"
+msgstr "ECMP 最小改善幅 (µs)"
+
+msgid "Auto-redial degraded connections"
+msgstr "劣化接続の自動再ダイヤル"
+
+msgid "Recycles at most one persistently degraded connection onto a new source port after hold duration and global cooldown."
+msgstr "保持時間とグローバル冷却後、持続的に劣化した接続を最大 1 本だけ新しい送信元ポートへ再ダイヤルします。"
+
+msgid "Auto-redial degradation ratio"
+msgstr "自動再ダイヤル劣化倍率"
+
+msgid "Auto-redial minimum excess delay (ms)"
+msgstr "自動再ダイヤル最小超過遅延 (ms)"
+
+msgid "Auto-redial hold duration (s)"
+msgstr "自動再ダイヤル保持時間 (s)"
+
+msgid "Auto-redial global cooldown (s)"
+msgstr "自動再ダイヤルグローバル冷却 (s)"
+
+msgid "Live telemetry dashboard"
+msgstr "ライブテレメトリダッシュボード"
+
+msgid "Protocol v7 directional delay variation, loss counters, and ECMP dialer statistics are shown in the built-in web dashboard."
+msgstr "プロトコル v7 の方向性遅延変動、ロスカウンタ、ECMP ダイヤラ統計は内蔵 Web ダッシュボードに表示されます。"

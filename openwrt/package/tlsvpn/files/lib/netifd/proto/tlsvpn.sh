@@ -174,6 +174,52 @@ _tlsvpn_validate_options() {
 	_tlsvpn_int_in_range "$traffic_days" 1 3650 ||
 		_tlsvpn_fail "$interface" "INVALID_TRAFFIC_DAYS" "$traffic_days"
 
+	if [ -n "$ecmp_mode" ]; then
+		_tlsvpn_one_of "$ecmp_mode" hybrid race pool ||
+			_tlsvpn_fail "$interface" "INVALID_ECMP_MODE" "$ecmp_mode"
+	fi
+	[ -z "$ecmp_port_min" ] || _tlsvpn_int_in_range "$ecmp_port_min" 1024 65535 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_PORT_MIN" "$ecmp_port_min"
+	[ -z "$ecmp_port_max" ] || _tlsvpn_int_in_range "$ecmp_port_max" 1024 65535 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_PORT_MAX" "$ecmp_port_max"
+	if [ -n "$ecmp_port_min" ] && [ -n "$ecmp_port_max" ]; then
+		[ "$ecmp_port_min" -le "$ecmp_port_max" ] ||
+			_tlsvpn_fail "$interface" "INVALID_ECMP_PORT_RANGE" "$ecmp_port_min-$ecmp_port_max"
+	fi
+	[ -z "$ecmp_race_count" ] || _tlsvpn_int_in_range "$ecmp_race_count" 1 16 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_RACE_COUNT" "$ecmp_race_count"
+	[ -z "$ecmp_pool_size" ] || _tlsvpn_int_in_range "$ecmp_pool_size" 1 256 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_POOL_SIZE" "$ecmp_pool_size"
+	[ -z "$ecmp_probe_timeout_ms" ] || _tlsvpn_int_in_range "$ecmp_probe_timeout_ms" 50 10000 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_PROBE_TIMEOUT" "$ecmp_probe_timeout_ms"
+	[ -z "$ecmp_probe_interval_ms" ] || _tlsvpn_int_in_range "$ecmp_probe_interval_ms" 50 60000 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_PROBE_INTERVAL" "$ecmp_probe_interval_ms"
+	[ -z "$ecmp_max_concurrency" ] || _tlsvpn_int_in_range "$ecmp_max_concurrency" 1 8 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_MAX_CONCURRENCY" "$ecmp_max_concurrency"
+	[ -z "$ecmp_cooldown_sec" ] || _tlsvpn_int_in_range "$ecmp_cooldown_sec" 1 3600 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_COOLDOWN" "$ecmp_cooldown_sec"
+	[ -z "$ecmp_quality_ttl_min" ] || _tlsvpn_int_in_range "$ecmp_quality_ttl_min" 1 1440 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_QUALITY_TTL" "$ecmp_quality_ttl_min"
+	[ -z "$ecmp_min_gain_us" ] || _tlsvpn_int_in_range "$ecmp_min_gain_us" 0 5000000 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_MIN_GAIN" "$ecmp_min_gain_us"
+	if [ -n "$ecmp_auto_redial_ratio" ]; then
+		awk -v v="$ecmp_auto_redial_ratio" 'BEGIN { exit !(v ~ /^[0-9]+(\.[0-9]+)?$/ && v + 0 >= 1.05 && v + 0 <= 20.0) }' ||
+			_tlsvpn_fail "$interface" "INVALID_ECMP_REDIAL_RATIO" "$ecmp_auto_redial_ratio"
+	fi
+	[ -z "$ecmp_auto_redial_min_excess_ms" ] || _tlsvpn_int_in_range "$ecmp_auto_redial_min_excess_ms" 1 5000 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_REDIAL_EXCESS" "$ecmp_auto_redial_min_excess_ms"
+	[ -z "$ecmp_auto_redial_hold_sec" ] || _tlsvpn_int_in_range "$ecmp_auto_redial_hold_sec" 5 3600 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_REDIAL_HOLD" "$ecmp_auto_redial_hold_sec"
+	[ -z "$ecmp_auto_redial_cooldown_sec" ] || _tlsvpn_int_in_range "$ecmp_auto_redial_cooldown_sec" 10 86400 ||
+		_tlsvpn_fail "$interface" "INVALID_ECMP_REDIAL_COOLDOWN" "$ecmp_auto_redial_cooldown_sec"
+	if [ "$ecmp_enabled" = "1" ]; then
+		local _e_min="${ecmp_port_min:-32768}" _e_max="${ecmp_port_max:-60999}" _e_race="${ecmp_race_count:-4}"
+		local _e_need="$conns"
+		[ "$_e_race" -gt "$_e_need" ] && _e_need="$_e_race"
+		[ $(( _e_max - _e_min + 1 )) -ge "$_e_need" ] ||
+			_tlsvpn_fail "$interface" "INVALID_ECMP_PORT_SPAN" "$_e_min-$_e_max"
+	fi
+
 	if [ -n "$web_addr" ]; then
 		[ -n "$web_auth" ] ||
 			_tlsvpn_fail "$interface" "WEB_AUTH_REQUIRED" "web_addr requires web_auth"
@@ -294,6 +340,27 @@ _tlsvpn_write_config() {
 	[ -n "$cert_sha256" ] && json_add_string cert_sha256 "$cert_sha256"
 	[ -n "$req_v4" ] && json_add_string req_v4 "$req_v4"
 	[ -n "$req_v6" ] && json_add_string req_v6 "$req_v6"
+	if [ "$ecmp_enabled" = "1" ] || [ -n "$ecmp_mode$ecmp_port_min$ecmp_port_max$ecmp_race_count$ecmp_pool_size$ecmp_probe_timeout_ms$ecmp_probe_interval_ms$ecmp_max_concurrency$ecmp_cooldown_sec$ecmp_quality_ttl_min$ecmp_min_gain_us$ecmp_auto_redial$ecmp_auto_redial_ratio$ecmp_auto_redial_min_excess_ms$ecmp_auto_redial_hold_sec$ecmp_auto_redial_cooldown_sec" ]; then
+		json_add_object ecmp
+		[ "$ecmp_enabled" = "1" ] && json_add_boolean enabled 1
+		[ -n "$ecmp_mode" ] && json_add_string mode "$ecmp_mode"
+		[ -n "$ecmp_port_min" ] && json_add_int port_min "$ecmp_port_min"
+		[ -n "$ecmp_port_max" ] && json_add_int port_max "$ecmp_port_max"
+		[ -n "$ecmp_race_count" ] && json_add_int race_count "$ecmp_race_count"
+		[ -n "$ecmp_pool_size" ] && json_add_int pool_size "$ecmp_pool_size"
+		[ -n "$ecmp_probe_timeout_ms" ] && json_add_int probe_timeout_ms "$ecmp_probe_timeout_ms"
+		[ -n "$ecmp_probe_interval_ms" ] && json_add_int probe_interval_ms "$ecmp_probe_interval_ms"
+		[ -n "$ecmp_max_concurrency" ] && json_add_int max_concurrency "$ecmp_max_concurrency"
+		[ -n "$ecmp_cooldown_sec" ] && json_add_int cooldown_sec "$ecmp_cooldown_sec"
+		[ -n "$ecmp_quality_ttl_min" ] && json_add_int quality_ttl_min "$ecmp_quality_ttl_min"
+		[ -n "$ecmp_min_gain_us" ] && json_add_int min_gain_us "$ecmp_min_gain_us"
+		[ "$ecmp_auto_redial" = "1" ] && json_add_boolean auto_redial 1
+		[ -n "$ecmp_auto_redial_ratio" ] && json_add_double auto_redial_ratio "$ecmp_auto_redial_ratio"
+		[ -n "$ecmp_auto_redial_min_excess_ms" ] && json_add_int auto_redial_min_excess_ms "$ecmp_auto_redial_min_excess_ms"
+		[ -n "$ecmp_auto_redial_hold_sec" ] && json_add_int auto_redial_hold_sec "$ecmp_auto_redial_hold_sec"
+		[ -n "$ecmp_auto_redial_cooldown_sec" ] && json_add_int auto_redial_cooldown_sec "$ecmp_auto_redial_cooldown_sec"
+		json_close_object
+	fi
 	json_close_object
 
 	if [ -n "$web_addr" ]; then
@@ -420,6 +487,24 @@ proto_tlsvpn_init_config() {
 	# _tlsvpn_blob_values and normalized by _tlsvpn_csv before emission.
 	proto_config_add_string "mcp_authorization_servers"
 	proto_config_add_string "mcp_required_scopes"
+	# Client-side ECMP source-port dialing and optional auto-redial
+	proto_config_add_boolean "ecmp_enabled"
+	proto_config_add_string "ecmp_mode"
+	proto_config_add_int "ecmp_port_min"
+	proto_config_add_int "ecmp_port_max"
+	proto_config_add_int "ecmp_race_count"
+	proto_config_add_int "ecmp_pool_size"
+	proto_config_add_int "ecmp_probe_timeout_ms"
+	proto_config_add_int "ecmp_probe_interval_ms"
+	proto_config_add_int "ecmp_max_concurrency"
+	proto_config_add_int "ecmp_cooldown_sec"
+	proto_config_add_int "ecmp_quality_ttl_min"
+	proto_config_add_int "ecmp_min_gain_us"
+	proto_config_add_boolean "ecmp_auto_redial"
+	proto_config_add_string "ecmp_auto_redial_ratio"
+	proto_config_add_int "ecmp_auto_redial_min_excess_ms"
+	proto_config_add_int "ecmp_auto_redial_hold_sec"
+	proto_config_add_int "ecmp_auto_redial_cooldown_sec"
 	proto_config_add_defaults
 }
 
@@ -435,6 +520,10 @@ proto_tlsvpn_setup() {
 	local mcp_auth_mode mcp_username mcp_credential mcp_api_key_header mcp_path
 	local mcp_jwks_url mcp_issuer mcp_audience mcp_resource
 	local mcp_authorization_servers mcp_required_scopes
+	local ecmp_enabled ecmp_mode ecmp_port_min ecmp_port_max ecmp_race_count ecmp_pool_size
+	local ecmp_probe_timeout_ms ecmp_probe_interval_ms ecmp_max_concurrency ecmp_cooldown_sec
+	local ecmp_quality_ttl_min ecmp_min_gain_us ecmp_auto_redial ecmp_auto_redial_ratio
+	local ecmp_auto_redial_min_excess_ms ecmp_auto_redial_hold_sec ecmp_auto_redial_cooldown_sec
 	local config host endpoint ip dependency_count=0
 	local resolved_socks5 proxy scheme userinfo proxy_endpoint proxy_ip
 
@@ -447,6 +536,10 @@ proto_tlsvpn_setup() {
 	json_get_vars web_addr web_bind web_auth web_cert web_key web_behind_proxy
 	json_get_vars mcp_auth_mode mcp_username mcp_credential mcp_api_key_header mcp_path
 	json_get_vars mcp_jwks_url mcp_issuer mcp_audience mcp_resource
+	json_get_vars ecmp_enabled ecmp_mode ecmp_port_min ecmp_port_max ecmp_race_count ecmp_pool_size
+	json_get_vars ecmp_probe_timeout_ms ecmp_probe_interval_ms ecmp_max_concurrency ecmp_cooldown_sec
+	json_get_vars ecmp_quality_ttl_min ecmp_min_gain_us ecmp_auto_redial ecmp_auto_redial_ratio
+	json_get_vars ecmp_auto_redial_min_excess_ms ecmp_auto_redial_hold_sec ecmp_auto_redial_cooldown_sec
 	# List-shaped MCP oauth options: read both blob shapes (JSON array from a
 	# UCI list, string from hand-written comma-separated UCI) and normalize
 	# into the comma list the JSON writer splits on.
