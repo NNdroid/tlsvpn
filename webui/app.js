@@ -1990,13 +1990,35 @@ function renderDrawerSchedLog(data){
   });
 }
 
+function ecmpSummaryText(ecmp){
+  if(!ecmp||!ecmp.enabled)return '';
+  if(ecmp.bypassed_reason)return t('ecmp.bypassed').replace('{r}',ecmp.bypassed_reason);
+  const parts=[t('ecmp.summary')
+    .replace('{m}',ecmp.mode||'hybrid')
+    .replace('{p}',String(ecmp.pool_size||0))
+    .replace('{c}',String(ecmp.cooldown_ports||0))
+    .replace('{h}',String(ecmp.pool_hits||0))
+    .replace('{r}',String(ecmp.race_wins||0))];
+  if(Number(ecmp.target_median_us)>0)parts.push(t('ecmp.med').replace('{v}',fmtMsUs(ecmp.target_median_us)));
+  if(Number(ecmp.fallbacks)>0)parts.push(t('ecmp.fb').replace('{n}',String(ecmp.fallbacks)));
+  if(Number(ecmp.auto_redials)>0)parts.push(t('ecmp.redial').replace('{n}',String(ecmp.auto_redials)));
+  return parts.join(' · ');
+}
+function ecmpConnBadge(src,localAddr,probeUs){
+  if(!src||src==='off')return '';
+  const port=(localAddr&&String(localAddr).lastIndexOf(':')>=0)?String(localAddr).slice(String(localAddr).lastIndexOf(':')):'';
+  const pTxt=Number(probeUs)>0?fmtMsUs(probeUs):'-';
+  const tip=t('ecmp.tip').replace('{s}',src).replace('{a}',localAddr||'-').replace('{p}',pTxt);
+  const cls=src==='pool'?'b-on':(src==='race'?'b-dup':'b-off');
+  return ' <span class="badge '+cls+'" title="'+esc(tip)+'">ecmp:'+esc(src+port)+'</span>';
+}
 function renderConnsTable(data,fresh){
   const tb=document.getElementById('conns-body');
   let rows=[];
   if(data.mode==='server'){
     (data.server_conns||[]).forEach(c=>rows.push({key:(c.conn_id||c.client_id+'|'+c.remote),owner:shortId(c.client_id,10),fullId:c.client_id,connid:c.conn_id||'',target:'',remote:c.remote,serverSeen:'',state:'up',rtt:c.rtt_ms,sched:c.scheduler||{},stalled:!!c.stalled,tx:c.tx_bytes,rx:c.rx_bytes,age:c.age_sec,epoch:c.session_epoch||0,err:'',enc:c.enc_algo,fec:c.fec||'',fecStrategy:c.fec_strategy||'',fecNearWindowMs:c.fec_near_window_ms||0,sni:c.sni||'',tlsVer:c.tls_version||'',tlsCipher:c.tls_cipher||'',tlsAlpn:c.tls_alpn||'',cert:c.cert_sha256||'',brut:c.brutal_applied,brutErr:c.brutal_error||'',up:c.brutal_cli_tx_mbps||0,down:c.brutal_srv_tx_mbps||0,fwd:((c.scheduler&&c.scheduler.fwd_oneway_us)||0),ret:((c.scheduler&&c.scheduler.ret_oneway_us)||0),minrtt:((c.scheduler&&c.scheduler.min_rtt_us)||0),probeat:((c.scheduler&&c.scheduler.probe_at_ms)||0),fecAsg:((c.scheduler&&c.scheduler.fec_assigned_bytes)||0),asg:((c.scheduler&&c.scheduler.assigned_bytes)||0)}));
   }else{
-    (data.conns||[]).forEach((c,i)=>rows.push({key:(c.conn_id||i+'|'+(c.target||'')+'|'+(c.remote||'')),owner:'local',fullId:null,connid:c.conn_id||'',target:c.target,remote:c.remote,serverSeen:c.server_seen_addr||'',state:c.state,rtt:c.rtt_ms,sched:c.scheduler||{},stalled:!!c.stalled,tx:c.tx_bytes,rx:c.rx_bytes,retries:c.retries,age:c.age_sec,epoch:c.session_epoch!==undefined?c.session_epoch:(data.session_epoch||0),err:c.last_error||'',enc:c.negotiated===false?null:(c.enc_algo!==undefined?c.enc_algo:data.enc_algo),fec:c.fec!==undefined?c.fec:(data.fec_mode||''),fecStrategy:c.fec_strategy||data.fec_strategy||'',fecNearWindowMs:(c.fec_near_window_ms!==undefined?c.fec_near_window_ms:(data.fec_near_window_ms||0)),sni:c.sni||'',tlsVer:c.tls_version||'',tlsCipher:c.tls_cipher||'',tlsAlpn:c.tls_alpn||'',cert:c.cert_sha256||'',brut:c.brutal_applied,brutErr:c.brutal_error||'',up:c.brutal_tx_mbps||0,down:c.brutal_rx_mbps||0,fwd:((c.scheduler&&c.scheduler.fwd_oneway_us)||0),ret:((c.scheduler&&c.scheduler.ret_oneway_us)||0),minrtt:((c.scheduler&&c.scheduler.min_rtt_us)||0),probeat:((c.scheduler&&c.scheduler.probe_at_ms)||0),fecAsg:((c.scheduler&&c.scheduler.fec_assigned_bytes)||0),asg:((c.scheduler&&c.scheduler.assigned_bytes)||0)}));
+    (data.conns||[]).forEach((c,i)=>rows.push({key:(c.conn_id||i+'|'+(c.target||'')+'|'+(c.remote||'')),owner:'local',fullId:null,connid:c.conn_id||'',target:c.target,remote:c.remote,localAddr:c.local_addr||'',ecmpSource:c.ecmp_source||'',ecmpProbeRttUs:c.ecmp_probe_rtt_us||0,serverSeen:c.server_seen_addr||'',state:c.state,rtt:c.rtt_ms,sched:c.scheduler||{},stalled:!!c.stalled,tx:c.tx_bytes,rx:c.rx_bytes,retries:c.retries,age:c.age_sec,epoch:c.session_epoch!==undefined?c.session_epoch:(data.session_epoch||0),err:c.last_error||'',enc:c.negotiated===false?null:(c.enc_algo!==undefined?c.enc_algo:data.enc_algo),fec:c.fec!==undefined?c.fec:(data.fec_mode||''),fecStrategy:c.fec_strategy||data.fec_strategy||'',fecNearWindowMs:(c.fec_near_window_ms!==undefined?c.fec_near_window_ms:(data.fec_near_window_ms||0)),sni:c.sni||'',tlsVer:c.tls_version||'',tlsCipher:c.tls_cipher||'',tlsAlpn:c.tls_alpn||'',cert:c.cert_sha256||'',brut:c.brutal_applied,brutErr:c.brutal_error||'',up:c.brutal_tx_mbps||0,down:c.brutal_rx_mbps||0,fwd:((c.scheduler&&c.scheduler.fwd_oneway_us)||0),ret:((c.scheduler&&c.scheduler.ret_oneway_us)||0),minrtt:((c.scheduler&&c.scheduler.min_rtt_us)||0),probeat:((c.scheduler&&c.scheduler.probe_at_ms)||0),fecAsg:((c.scheduler&&c.scheduler.fec_assigned_bytes)||0),asg:((c.scheduler&&c.scheduler.assigned_bytes)||0)}));
   }
   // 速率差分：fresh=true 仅在拿到新快照时（fetchStats），过滤重渲染沿用缓存
   const now=data.sample_time_ms===undefined?Date.now():Number(data.sample_time_ms);
@@ -2044,7 +2066,8 @@ function renderConnsTable(data,fresh){
   if(ss){
     const active=rows.filter(function(r){return r.sched&&r.sched.active;}).length;
     const queued=rows.reduce(function(n,r){return n+Number((r.sched&&r.sched.queued_bytes)||0);},0);
-    ss.textContent=t('sched.paths').replace('{a}',active).replace('{n}',rows.length)+' · '+t('sched.queue')+' '+fmtBytes(queued);
+    const ecmpTxt=ecmpSummaryText(data.ecmp);
+    ss.textContent=t('sched.paths').replace('{a}',active).replace('{n}',rows.length)+' · '+t('sched.queue')+' '+fmtBytes(queued)+(ecmpTxt?' · '+ecmpTxt:'');
   }
   rows=sortRows('conns',rows);
   syncSortUI('conns');
@@ -2125,7 +2148,7 @@ function renderConnsTable(data,fresh){
     const cerr=r.err||r.brutErr;
     const errCell=cerr?'<span style="color:var(--err)" title="'+esc(cerr)+'">'+esc(String(cerr).slice(0,40))+'</span>':'<span style="color:var(--sub)">-</span>';
     const rowActive=r.sched&&r.sched.active&&!r.stalled;
-    return '<tr'+(rowActive?' class="row-active"':'')+' data-conn-id="'+esc(r.connid||'')+'"><td class="num dim">'+hi(esc(r.owner),f)+'</td><td class="num dim" title="'+esc(r.connid||'')+'">'+(r.connid?hi(esc(shortId(r.connid,12)),f):'-')+'</td><td class="num hide-srv">'+hi(esc(r.target||'-'),f)+'</td><td class="num hide-srv" title="'+esc(t('th.serverSeen')+' = '+(r.serverSeen||'-'))+'">'+hi(esc(r.serverSeen||'-'),f)+'</td><td class="num">'+hi(esc(r.remote||'-'),f)+activePathMark(r.sched,r.stalled)+peerActiveMark(r.sched)+'</td><td title="'+esc(brutTip)+'">'+st+'</td>'+
+    return '<tr'+(rowActive?' class="row-active"':'')+' data-conn-id="'+esc(r.connid||'')+'"><td class="num dim">'+hi(esc(r.owner),f)+'</td><td class="num dim" title="'+esc(r.connid||'')+'">'+(r.connid?hi(esc(shortId(r.connid,12)),f):'-')+'</td><td class="num hide-srv">'+hi(esc(r.target||'-'),f)+'</td><td class="num hide-srv" title="'+esc(t('th.serverSeen')+' = '+(r.serverSeen||'-'))+'">'+hi(esc(r.serverSeen||'-'),f)+'</td><td class="num">'+hi(esc(r.remote||'-'),f)+activePathMark(r.sched,r.stalled)+peerActiveMark(r.sched)+ecmpConnBadge(r.ecmpSource,r.localAddr,r.ecmpProbeRttUs)+'</td><td title="'+esc(brutTip)+'">'+st+'</td>'+
       '<td class="num'+rttCls+'" title="'+esc(rttTip)+'">'+rtt+'</td><td title="'+esc(schedulerTip(r))+'">'+schedulerCell(r.sched,r.stalled)+'</td><td class="num">'+fmtBytes(r.tx)+'</td><td class="num">'+fmtBytes(r.rx)+'</td>'+
       '<td class="num speed">'+fmtBytes(r.sx,true)+'</td><td class="num speed dn">'+fmtBytes(r.sr,true)+'</td>'+
 	      '<td class="hide-sm dim" title="'+esc(sniMeta)+'">'+(r.sni?hi(esc(r.sni),f):'<span style="color:var(--sub)">-</span>')+'</td>'+
@@ -2306,7 +2329,7 @@ function renderDrawer(){
           '<span class="dc-conn-k">'+esc(t('th.epoch'))+' '+(x.session_epoch!==undefined?x.session_epoch:(data.session_epoch||0))+'</span>'+
           encBadge(xEnc)+
           '<span title="'+esc(fecCellTip(x.fec||fec,x.fec_strategy||c.fec_strategy,x.fec_near_window_ms||c.fec_near_window_ms,fecParityPct((x.scheduler&&x.scheduler.fec_assigned_bytes)||0,(x.scheduler&&x.scheduler.assigned_bytes)||0),data.fec))+'">'+badge(x.fec||fec)+fecStratBadge(x.fec_strategy||c.fec_strategy)+'</span>'+
-          brut+pkts+schedMeta+
+          brut+ecmpConnBadge(x.ecmp_source,x.local_addr,x.ecmp_probe_rtt_us)+pkts+schedMeta+
         '</div>'+
         (x.sni?'<div class="dc-conn-sni">'+esc(t('dc.sec_sni'))+': '+esc(x.sni)+'</div>':'')+
         (x.cert_sha256?'<div class="dc-conn-sni" title="'+esc(t('dc.sec_cert'))+'">'+esc(t('dc.sec_cert'))+': <span class="mono">'+esc(x.cert_sha256)+'</span></div>':'')+

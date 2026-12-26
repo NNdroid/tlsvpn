@@ -20,7 +20,7 @@ func webuiHandler() http.Handler {
 	if err != nil { panic(err) }
 	indexHTML := string(index)
 	indexHTML = strings.Replace(indexHTML, "</body>",
-		"<script src=\"frame-visualizer.js\"></script>\n<script src=\"metric-corrections.js\"></script>\n<script src=\"sse.js\"></script>\n<script src=\"scheduler-settings.js\"></script>\n<script src=\"mcp-settings.js\"></script>\n<script src=\"mcp-examples.js\"></script>\n</body>", 1)
+		"<script src=\"frame-visualizer.js\"></script>\n<script src=\"metric-corrections.js\"></script>\n<script src=\"sse.js\"></script>\n<script src=\"scheduler-settings.js\"></script>\n<script src=\"ecmp-settings.js\"></script>\n<script src=\"mcp-settings.js\"></script>\n<script src=\"mcp-examples.js\"></script>\n</body>", 1)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") && r.URL.Path != "/" { http.NotFound(w, r); return }

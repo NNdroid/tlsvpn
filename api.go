@@ -90,6 +90,7 @@ type WebStats struct {
 	MACs              []MACEntry           `json:"mac_table,omitempty"`
 	Conns             []connSnapshot       `json:"conns,omitempty"`        // client 模式连接明细
 	ServerConns       []serverConnSnapshot `json:"server_conns,omitempty"` // server 模式物理连接明细
+	ECMP              *ECMPSnapshotJSON    `json:"ecmp,omitempty"`         // client 模式 ECMP 源端口拨号统计
 	// SchedLog client 模式本端 egress 端口（txPort）的选路决策流水。服务端模式
 	// 逐会话，见 server_conns[].sched_log。
 	SchedLog []schedDecisionEntry `json:"sched_log,omitempty"`
@@ -1129,6 +1130,10 @@ func buildWebStatsStruct(srv *Server, cli *Client) (*WebStats, error) {
 			"fec": fec, "enc_algo": enc,
 		}
 		stats.Conns = cli.snapshotConns()
+		if cli.ecmpDialer != nil && cli.ecmpDialer.cfg.Enabled {
+			es := cli.ecmpDialer.Snapshot()
+			stats.ECMP = &es
+		}
 		if cli.txPort != nil {
 			stats.Dropped = cli.txPort.Dropped()
 			stats.SchedLog = cli.txPort.schedDecisionSnapshot()

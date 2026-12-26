@@ -1538,6 +1538,7 @@ type Client struct {
 	reconnects       uint64                 // 累计重连尝试次数（面板展示）
 	forceGen         uint64                 // 强制重连世代：递增即要求重连循环跳过退避
 	wake             chan struct{}          // 重连唤醒：强制重连/热更配置时广播（缓冲 1，非阻塞）
+	ecmpDialer       *ECMPDialer            // 客户端 ECMP 源端口拨号器（可选）
 	instanceID       atomic.Value           // string：本进程实例；变化即要求服务端换密钥代际
 	sessionEpoch     uint64                 // 服务端确认的密钥代际
 	peerInfo         PeerInfo               // 服务端自报诊断元数据；sessionMu 保护
@@ -1857,6 +1858,11 @@ type clientConnInfo struct {
 	remote         atomic.Value // string：对端地址（握手后可得）
 	state          atomic.Value // string：connecting / up / retrying
 	lastError      atomic.Value // string：最近一次失败原因
+	localAddr      atomic.Value // string：本地出站地址（含 ECMP 源端口）
+	ecmpSource     atomic.Value // string：pool / race / fallback / off
+	ecmpProbeRTTUs atomic.Uint64
+	ecmpSrcPort    atomic.Uint32
+	redialGen      atomic.Uint64 // 单槽位平滑重拨世代（ECMP auto_redial）
 	rttMeasured    atomic.Bool
 	rttCache       *uint32 // 微秒（200ms 刷新）
 	minRttCache    *uint32 // tcpi_min_rtt（微秒，无拥塞地板）
@@ -2110,6 +2116,10 @@ func NewClient(ctx context.Context, cfg *Config) *Client {
 		c.conns[i] = &clientConnInfo{target: lv.targetAddrs[i%len(lv.targetAddrs)], rttCache: new(uint32)}
 		c.conns[i].state.Store("connecting")
 	}
+	c.ecmpDialer = newECMPDialer(cl.ECMP, isSocks5Enabled())
+	if cl.ECMP.Enabled && isSocks5Enabled() {
+		log.Warnf("[ECMP] SOCKS5 proxy is enabled; source-port ECMP dialing is automatically bypassed")
+	}
 	return c
 }
 
@@ -2203,6 +2213,18 @@ func (c *Client) Run(ctx context.Context) {
 	})
 
 	var wg sync.WaitGroup
+	if c.ecmpDialer != nil && c.ecmpDialer.active() {
+		goSafe(func() {
+			c.ecmpDialer.RunBackground(ctx, func() []string {
+				return c.live.Load().targetAddrs
+			})
+		})
+		if c.ecmpDialer.cfg.AutoRedial {
+			goSafe(func() {
+				c.runECMPRedialMonitor(ctx)
+			})
+		}
+	}
 	lv0 := c.live.Load()
 	for i := 0; i < lv0.connsCount; i++ {
 		wg.Add(1)
@@ -2210,6 +2232,10 @@ func (c *Client) Run(ctx context.Context) {
 			connIndex := i
 			defer wg.Done()
 			var seenGen uint64 = atomic.LoadUint64(&c.forceGen)
+			var seenRedialGen uint64
+			if ci := c.connInfoAt(connIndex); ci != nil {
+				seenRedialGen = ci.redialGen.Load()
+			}
 			attempt := 0
 			for {
 				select {
@@ -2223,6 +2249,13 @@ func (c *Client) Run(ctx context.Context) {
 				}
 				start := time.Now()
 				linked, err := c.dialAndServe(ctx, connIndex)
+				if ci := c.connInfoAt(connIndex); ci != nil {
+					if rg := ci.redialGen.Load(); rg != seenRedialGen {
+						seenRedialGen = rg
+						attempt = 0
+						continue // auto_redial 主动换端口：跳过退避立即重拨
+					}
+				}
 				if linked >= reconnectBackoffReset {
 					attempt = 0 // 长连接断开后以短间隔立即重试
 				} else if err != nil && time.Since(start) < reconnectFastFailMax {
@@ -2265,6 +2298,13 @@ func (c *Client) Run(ctx context.Context) {
 							seenGen = g
 							attempt = 0
 							break waitLoop
+						}
+						if ci := c.connInfoAt(connIndex); ci != nil {
+							if rg := ci.redialGen.Load(); rg != seenRedialGen {
+								seenRedialGen = rg
+								attempt = 0
+								break waitLoop
+							}
 						}
 					case <-timer.C:
 						break waitLoop
@@ -2355,6 +2395,9 @@ type connSnapshot struct {
 	ConnID          string `json:"conn_id,omitempty"`
 	Target          string `json:"target"`
 	Remote          string `json:"remote"`
+	LocalAddr       string `json:"local_addr,omitempty"`
+	ECMPSource      string `json:"ecmp_source,omitempty"`
+	ECMPProbeRTTUs  uint64 `json:"ecmp_probe_rtt_us,omitempty"`
 	// ServerSeenAddr 是服务端视角看到的客户端来源地址（握手返回，含 NAT 后
 	// 出口）。客户端连接明细的"目标/对端"在直连时是同一服务器地址，这一列
 	// 才反映本连接实际出现在服务端面前的来源，用于诊断出口/NAT。空=未取得。
@@ -2493,6 +2536,13 @@ func (c *Client) snapshotConns() []connSnapshot {
 		if v, okv := ci.remote.Load().(string); okv {
 			snap.Remote = v
 		}
+		if v, okv := ci.localAddr.Load().(string); okv {
+			snap.LocalAddr = v
+		}
+		if v, okv := ci.ecmpSource.Load().(string); okv {
+			snap.ECMPSource = v
+		}
+		snap.ECMPProbeRTTUs = ci.ecmpProbeRTTUs.Load()
 		if v, okv := ci.state.Load().(string); okv {
 			snap.State = v
 		}
@@ -2606,10 +2656,34 @@ func (c *Client) dialAndServe(parentCtx context.Context, connIndex int) (linked 
 	} else {
 		log.Infof("[Conn %d] Initiating connection...", connIndex)
 	}
-	// 统一走全局拨号器：启用 -socks5 时所有 socket 均经由代理，否则全部直连
-	rawConn, err := dialContext(runCtx, "tcp", target)
-	if err != nil {
-		return 0, err
+	// 统一走 ECMP 拨号器（未启用或走 SOCKS5 时直接委托给全局 dialContext）
+	var (
+		rawConn    net.Conn
+		ecmpRes    ecmpDialResult
+	)
+	if c.ecmpDialer != nil && c.ecmpDialer.active() {
+		ecmpRes, err = c.ecmpDialer.Dial(runCtx, target)
+		if err != nil {
+			return 0, err
+		}
+		rawConn = ecmpRes.conn
+		ci.localAddr.Store(ecmpRes.localAddr)
+		ci.ecmpSource.Store(ecmpRes.source)
+		ci.ecmpProbeRTTUs.Store(ecmpRes.probeRTTUs)
+		ci.ecmpSrcPort.Store(uint32(ecmpRes.srcPort))
+		defer func() {
+			c.ecmpDialer.Release(target, ecmpRes.srcPort, linkedAt.IsZero())
+		}()
+	} else {
+		rawConn, err = dialContext(runCtx, "tcp", target)
+		if err != nil {
+			return 0, err
+		}
+		la, sp := tcpLocalAddrAndPort(rawConn)
+		ci.localAddr.Store(la)
+		ci.ecmpSource.Store("off")
+		ci.ecmpProbeRTTUs.Store(0)
+		ci.ecmpSrcPort.Store(uint32(sp))
 	}
 	ci.remote.Store(rawConn.RemoteAddr().String())
 	if observed, ok := rawConn.(*observedProxyTransport); ok {

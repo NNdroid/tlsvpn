@@ -309,6 +309,16 @@ const STATS_LABELS={
 };
 Object.keys(STATS_LABELS).forEach(function(lang){const x=STATS_LABELS[lang],d=I18N[lang];d.kpi.overhead=x[0];d.dg.fecovh=x[0];d.stats={fec_state:x[1],fec_mixed:{'zh-CN':'多个分组（按会话）','zh-TW':'多個分組（依工作階段）',en:'Mixed groups (per session)',de:'Gemischte Gruppen (pro Sitzung)',fr:'Groupes mixtes (par session)',ja:'混在グループ（セッション別）'}[lang]};d.sched.active=x[2];d.sched.standby=x[3];d.sched.capacity=x[4];d.sched.assign=x[5];d.kpi.tx=x[6];d.kpi.rx=x[7];});
 
+const ECMP_LABELS={
+ 'zh-CN':{summary:'ECMP {m} · 池 {p} · 冷却 {c} · 命中 {h}/竞速 {r}',bypassed:'ECMP 已旁路：{r}',redial:'重拨 {n}',med:'中位 {v} ms',fb:'回退 {n}',tip:'ECMP 来源 {s} · 本地 {a} · 探测 {p} ms'},
+ 'zh-TW':{summary:'ECMP {m} · 池 {p} · 冷卻 {c} · 命中 {h}/競速 {r}',bypassed:'ECMP 已旁路：{r}',redial:'重撥 {n}',med:'中位 {v} ms',fb:'回退 {n}',tip:'ECMP 來源 {s} · 本機 {a} · 探測 {p} ms'},
+ en:{summary:'ECMP {m} · pool {p} · cool {c} · hit {h}/race {r}',bypassed:'ECMP bypassed: {r}',redial:'redial {n}',med:'med {v} ms',fb:'fallback {n}',tip:'ECMP source {s} · local {a} · probe {p} ms'},
+ de:{summary:'ECMP {m} · Pool {p} · Abkühlung {c} · Treffer {h}/Race {r}',bypassed:'ECMP umgangen: {r}',redial:'Neuaufbau {n}',med:'Median {v} ms',fb:'Fallback {n}',tip:'ECMP-Quelle {s} · lokal {a} · Probe {p} ms'},
+ fr:{summary:'ECMP {m} · pool {p} · pause {c} · succès {h}/course {r}',bypassed:'ECMP contourné : {r}',redial:'rappel {n}',med:'médiane {v} ms',fb:'repli {n}',tip:'Source ECMP {s} · local {a} · sonde {p} ms'},
+ ja:{summary:'ECMP {m} · プール {p} · 冷却 {c} · ヒット {h}/競合 {r}',bypassed:'ECMP バイパス: {r}',redial:'再接続 {n}',med:'中央値 {v} ms',fb:'フォールバック {n}',tip:'ECMP 元 {s} · ローカル {a} · プローブ {p} ms'}
+};
+Object.keys(ECMP_LABELS).forEach(function(lang){I18N[lang].ecmp=ECMP_LABELS[lang];});
+
 // 浏览器语言 → 面板语言：前缀匹配。繁体中文（zh-TW/zh-HK/zh-MO/zh-Hant）落到
 // zh-TW，其余 zh 系一律落到 zh-CN（简体）。
 function detectLang(){

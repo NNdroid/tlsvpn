@@ -20,6 +20,8 @@ import (
 var (
 	// globalSocks5Addr 为空表示不启用代理（全部直连）
 	globalSocks5Addr string
+	// globalFwmark 保存最近初始化的策略路由 fwmark，供 ECMP 按源端口拨号复用
+	globalFwmark atomic.Int32
 	// globalDialer 是全局统一的拨号器（直连或经由 SOCKS5）
 	globalDialer xproxy.ContextDialer = newBaseDialer(0)
 )
@@ -102,6 +104,7 @@ func parseSocks5(raw string) (string, *xproxy.Auth, error) {
 // initGlobalProxy 初始化全局拨号器。raw 为空时保持直连模式。
 // fwmark > 0 时，底层 socket 会被打上 SO_MARK 以配合策略路由绕过 TAP 隧道。
 func initGlobalProxy(raw string, fwmark int) error {
+	globalFwmark.Store(int32(fwmark))
 	base := newBaseDialer(fwmark)
 	if strings.TrimSpace(raw) == "" {
 		globalSocks5Addr = ""
@@ -139,6 +142,18 @@ func dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 		return &observedProxyTransport{Conn: conn, tcp: capture.tcp.Load()}, nil
 	}
 	return conn, nil
+}
+
+// dialContextFromPort binds a specific local TCP source port before connect()
+// while preserving SO_MARK and KeepAlive. Only used for direct ECMP dialing
+// (never in SOCKS5 mode).
+func dialContextFromPort(ctx context.Context, network, addr string, localPort int) (net.Conn, error) {
+	if localPort <= 0 || isSocks5Enabled() {
+		return dialContext(ctx, network, addr)
+	}
+	d := newBaseDialer(int(globalFwmark.Load()))
+	d.LocalAddr = &net.TCPAddr{Port: localPort}
+	return d.DialContext(ctx, network, addr)
 }
 
 // Retain the local socket while SOCKS wraps it. This private observation handle

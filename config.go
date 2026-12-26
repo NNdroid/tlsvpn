@@ -219,6 +219,7 @@ type ClientConfig struct {
 	Conns       int          `json:"conns,omitempty"` // 默认 1
 	FEC         bool         `json:"fec,omitempty"`
 	FecGroup    int          `json:"fec_group,omitempty"` // 默认 4
+	ECMP        ECMPConfig   `json:"ecmp,omitempty"`
 }
 
 // SourceRule 一条按源地址前缀匹配的策略路由规则。
@@ -443,6 +444,7 @@ func (c *Config) applyDefaults() {
 		if c.Client.FecGroup == 0 {
 			c.Client.FecGroup = 4
 		}
+		c.Client.ECMP.applyDefaults()
 	}
 	// 调度/FEC 策略字段是全局的（client 上行 / server 下行都用），无 mode 语义，
 	// 放在顶层对所有 mode 无条件填充默认。
@@ -626,6 +628,9 @@ func (c *Config) Validate() error {
 		}
 		if c.Client.FecGroup < fecMinGroup || c.Client.FecGroup > fecMaxGroup {
 			return fmt.Errorf("client.fec_group must be in [%d, %d]", fecMinGroup, fecMaxGroup)
+		}
+		if err := c.Client.ECMP.Validate(c.Client.Conns); err != nil {
+			return err
 		}
 		if c.Client.Fwmark < 0 {
 			return fmt.Errorf("client.fwmark must be >= 0")
