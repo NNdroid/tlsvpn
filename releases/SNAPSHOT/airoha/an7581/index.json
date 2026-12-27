@@ -2,8 +2,8 @@
   "packages": [
     {
       "name": "luci-i18n-tlsvpn-de",
-      "version": "0.261227.03914",
-      "hashes": "a4afd488e4f498340c1b82185930af18d2b02ce902487d0721359044d8df941d",
+      "version": "0.261227.04647",
+      "hashes": "db07d74e23ad9b7339ac14dcce842a2938636891e0a0f80b8850c10eb7b1d7ad",
       "description": "Translation for luci-proto-tlsvpn - Deutsch (German)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
@@ -21,13 +21,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-fr",
-      "version": "0.261227.03914",
-      "hashes": "a19ea043fc2951426880f15683122702b6bddf7625761e47bbbecc5ff2fca3c9",
+      "version": "0.261227.04647",
+      "hashes": "f8b877b56590da3c02a5caa2e27d76c7629ca2f71afc3510a16e20158e80ef64",
       "description": "Translation for luci-proto-tlsvpn - Français (French)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 9795,
-      "file-size": 5671,
+      "file-size": 5670,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -40,13 +40,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-ja",
-      "version": "0.261227.03914",
-      "hashes": "5dde77093cd6ef3ee35216ed7d802f2ac58bc39cbb54ec4679245cd393366a95",
+      "version": "0.261227.04647",
+      "hashes": "105f3874646c1d76558f08293fc5fddd85ad812942c5889abab601d45758dde2",
       "description": "Translation for luci-proto-tlsvpn - 日本語 (Japanese)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 10885,
-      "file-size": 5887,
+      "file-size": 5888,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -59,13 +59,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-zh-cn",
-      "version": "0.261227.03914",
-      "hashes": "93b795ed85b0af1a667d57abc71aeeb8b998f76725f744af8c8472db153adfb6",
+      "version": "0.261227.04647",
+      "hashes": "1db9919f6671af3eacb3ad90917a4953c3401005f13e3618015ce976716ecf35",
       "description": "Translation for luci-proto-tlsvpn - 简体中文 (Simplified Chinese)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 8047,
-      "file-size": 5412,
+      "file-size": 5411,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -78,13 +78,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-zh-tw",
-      "version": "0.261227.03914",
-      "hashes": "cd02b9793dc3e7a382d860e5ba5968424f7576c7805b5ddfaececc44f79e5ef5",
+      "version": "0.261227.04647",
+      "hashes": "d5aa35c0912144e0d0b61fe1c6b7e9aef51b7b33a481295ca8186a761f8edb51",
       "description": "Translation for luci-proto-tlsvpn - 正體中文 (Traditional Chinese)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 8152,
-      "file-size": 5475,
+      "file-size": 5474,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -105,7 +105,7 @@
       "maintainer": "OpenWrt LuCI community",
       "url": "https://github.com/openwrt/luci",
       "installed-size": 16119,
-      "file-size": 5885,
+      "file-size": 5890,
       "depends": [
         "libc",
         "tlsvpn-proto"
@@ -119,7 +119,7 @@
     }, {
       "name": "tlsvpn",
       "version": "0.0.20261227_git1798331994-r1798331994",
-      "hashes": "62948a06a31e892c88391f046d41181857b863576202443853fe86ab4404364c",
+      "hashes": "e4d077f703ec1dd2c56f034ded5d485cb46a2120bac103d90b1283b6f041d52f",
       "description": "High-performance Layer-2 VPN over TCP+TLS with optional GCM, XOR FEC, multipath and TCP Brutal support.",
       "arch": "aarch64_cortex-a53",
       "license": "GPL-3.0",
@@ -127,7 +127,7 @@
       "maintainer": "NNdroid",
       "url": "https://github.com/NNdroid/tlsvpn",
       "installed-size": 13708632,
-      "file-size": 5266857,
+      "file-size": 5266861,
       "depends": [
         "ca-bundle>=0",
         "kmod-tun>=0",
@@ -149,7 +149,7 @@
       "origin": "feeds/base/tlsvpn",
       "maintainer": "NNdroid",
       "installed-size": 33208,
-      "file-size": 9898,
+      "file-size": 9900,
       "depends": [
         "libc",
         "resolveip>=0",

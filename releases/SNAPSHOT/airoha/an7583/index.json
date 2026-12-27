@@ -2,13 +2,13 @@
   "packages": [
     {
       "name": "luci-i18n-tlsvpn-de",
-      "version": "0.261227.03931",
-      "hashes": "fd95f20326451761adde3ec876f5b5003e5b1dfb535f18ae05068fb24be7df91",
+      "version": "0.261227.04718",
+      "hashes": "4a293683b8e0cfa6ee871e6aa4d4142c04a149f57da44e651a4a2e1eb45c4f34",
       "description": "Translation for luci-proto-tlsvpn - Deutsch (German)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 9129,
-      "file-size": 5592,
+      "file-size": 5589,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -21,13 +21,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-fr",
-      "version": "0.261227.03931",
-      "hashes": "f53cbbd035f19f0e24c8b9a667d40fff4df90874dca2f9f7313cdeba4e24722b",
+      "version": "0.261227.04718",
+      "hashes": "ca9644e106cc07fea6d74aa900031fd9254e60fb7d5f2ea7bb8c283134bb4482",
       "description": "Translation for luci-proto-tlsvpn - Français (French)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 9795,
-      "file-size": 5672,
+      "file-size": 5666,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -40,13 +40,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-ja",
-      "version": "0.261227.03931",
-      "hashes": "6fe48a03245550852356244c18d2e81400dbbbfb8593f4b6a104d0103889f145",
+      "version": "0.261227.04718",
+      "hashes": "f62c0247a8029aaf61bf7f0cf80e254bab3153d898ecb1e469760b3df0dedd65",
       "description": "Translation for luci-proto-tlsvpn - 日本語 (Japanese)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 10885,
-      "file-size": 5885,
+      "file-size": 5888,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -59,13 +59,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-zh-cn",
-      "version": "0.261227.03931",
-      "hashes": "8f17ee219507d0bf676ea5d36b57e41dce30b590affbfa74bc88244d6eb2e49e",
+      "version": "0.261227.04718",
+      "hashes": "a456b8db310076ed848c7ea99bf53becda4ecaa93229aacd3f059d3c39fa2d76",
       "description": "Translation for luci-proto-tlsvpn - 简体中文 (Simplified Chinese)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 8047,
-      "file-size": 5411,
+      "file-size": 5409,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -78,13 +78,13 @@
       ]
     }, {
       "name": "luci-i18n-tlsvpn-zh-tw",
-      "version": "0.261227.03931",
-      "hashes": "8d98ce4ab4496f2db27bbc96198b432f6b9576e8eccb2675853b37d75797ae0d",
+      "version": "0.261227.04718",
+      "hashes": "c2c71f3f7e0d3ac9e3c9fdb8d348a0f9cea2c5d179cdf335e4e15f32b62d0ca8",
       "description": "Translation for luci-proto-tlsvpn - 正體中文 (Traditional Chinese)",
       "arch": "noarch",
       "origin": "feeds/base/luci-proto-tlsvpn",
       "installed-size": 8152,
-      "file-size": 5471,
+      "file-size": 5474,
       "depends": [
         "libc",
         "luci-proto-tlsvpn"
@@ -105,7 +105,7 @@
       "maintainer": "OpenWrt LuCI community",
       "url": "https://github.com/openwrt/luci",
       "installed-size": 16119,
-      "file-size": 5884,
+      "file-size": 5890,
       "depends": [
         "libc",
         "tlsvpn-proto"
@@ -119,7 +119,7 @@
     }, {
       "name": "tlsvpn",
       "version": "0.0.20261227_git1798331994-r1798331994",
-      "hashes": "35e8c39acda5d75344584fc87334f98f21bccc6b8ab9d562ca888d86bbf8674f",
+      "hashes": "56b68b8b300522df3e66966e2f0630be9fa228335a911e6c082feac3d22cdfb7",
       "description": "High-performance Layer-2 VPN over TCP+TLS with optional GCM, XOR FEC, multipath and TCP Brutal support.",
       "arch": "aarch64_cortex-a53",
       "license": "GPL-3.0",
@@ -127,7 +127,7 @@
       "maintainer": "NNdroid",
       "url": "https://github.com/NNdroid/tlsvpn",
       "installed-size": 13708632,
-      "file-size": 5266852,
+      "file-size": 5266853,
       "depends": [
         "ca-bundle>=0",
         "kmod-tun>=0",
@@ -149,7 +149,7 @@
       "origin": "feeds/base/tlsvpn",
       "maintainer": "NNdroid",
       "installed-size": 33208,
-      "file-size": 9897,
+      "file-size": 9899,
       "depends": [
         "libc",
         "resolveip>=0",
