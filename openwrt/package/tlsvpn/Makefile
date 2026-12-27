@@ -9,6 +9,7 @@ PKG_NAME:=tlsvpn
 # the exact tagged commit rather than from a moving branch.
 TLSVPN_PKG_VERSION?=0.1.0
 TLSVPN_PKG_RELEASE?=1
+TLSVPN_APP_VERSION?=$(TLSVPN_PKG_VERSION)
 TLSVPN_SOURCE_VERSION?=main
 TLSVPN_SOURCE_DATE?=2026-09-24
 
@@ -29,6 +30,7 @@ PKG_BUILD_FLAGS:=no-mips16
 
 GO_PKG:=tlsvpn
 GO_PKG_BUILD_PKG:=tlsvpn
+GO_PKG_LDFLAGS_X:=main.appVersion=$(TLSVPN_APP_VERSION)
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
