@@ -1,0 +1,9 @@
+{
+  "repository": "NNdroid/tlsvpn",
+  "openwrt_version": "25.12.7",
+  "target": "x86",
+  "subtarget": "64",
+  "source_commit": "89cde0794abc79f2d92d92c0c56b7864a6906974",
+  "source_version": "v1.0.20261120-8fc2829+9-15-g89cde07",
+  "package_count": 8
+}

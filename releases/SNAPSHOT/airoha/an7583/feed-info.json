@@ -3,7 +3,7 @@
   "openwrt_version": "SNAPSHOT",
   "target": "airoha",
   "subtarget": "an7583",
-  "source_commit": "8fc2829956f24940d441cae3b99376e8f5901a48",
-  "source_version": "v1.0.20261120-8fc2829+9",
+  "source_commit": "89cde0794abc79f2d92d92c0c56b7864a6906974",
+  "source_version": "v1.0.20261120-8fc2829+9-15-g89cde07",
   "package_count": 8
 }
